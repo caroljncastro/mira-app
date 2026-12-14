@@ -487,6 +487,20 @@
   .diag .rot { display: inline-block; font-size: 12px; font-weight: 600; color: var(--marca-700); background: var(--marca-100);
     padding: 1px 8px; border-radius: var(--r-tag); margin-bottom: 6px; }
   .diag .antes { font-size: 12.5px; color: var(--n-500); margin-top: 4px; }
+  /* código do erro (catálogo, protocolo 4.3) */
+  .cod-erro { display: inline-block; font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--marca-700);
+    border: 1px solid var(--marca-600); padding: 0 7px; border-radius: var(--r-tag); white-space: nowrap; }
+  .d-cod { margin: 0 0 6px; line-height: 1.6; }
+  .d-cod-txt { font-size: 13px; }
+  .cod-novo, .cod-ct { padding: 12px 0; border-top: 1px solid var(--n-200); }
+  .cod-ct .q-meta { margin-bottom: 8px; }
+  .cod-novo .q-meta { margin-bottom: 8px; }
+  .cn-acoes { align-items: flex-end; }
+  .cat-lista { display: grid; gap: 0; }
+  .cat-item { display: grid; grid-template-columns: 190px 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--n-200); font-size: 14px; }
+  .cat-item:last-child { border-bottom: 0; }
+  .cat-item .cod-erro { justify-self: start; align-self: start; }
+  @media (max-width: 640px) { .cat-item { grid-template-columns: 1fr; gap: 4px; } }
   @media (max-width: 640px) {
     .diag { grid-template-columns: 1fr; }
     .diag .d-exp { border-left: 0; border-top: 1px solid var(--n-200); }
@@ -2068,7 +2082,7 @@ function ir(rota, params, modo) {
   var menu = menuDoUsuario();
   $('#menu').innerHTML = '<img class="menu-logo" src="' + LOGO_EMBLEMA_BRANCO + '" alt="MIRA">' +
     (MENU_PERFIL[S.user.perfil] ? '<span class="menu-perfil">' + MENU_PERFIL[S.user.perfil] + '</span>' : '') + menu.map(function (m) {
-    var ativo = m[0] === rota || ((rota === 'temas' || rota === 'kit') && m[0] === 'questoes') || (rota === 'relatorio' && (m[0] === 'resultados' || (S.user.perfil === 'ALUNO' && m[0] === 'meus'))) ||
+    var ativo = m[0] === rota || ((rota === 'temas' || rota === 'kit' || rota === 'catalogo') && m[0] === 'questoes') || (rota === 'relatorio' && (m[0] === 'resultados' || (S.user.perfil === 'ALUNO' && m[0] === 'meus'))) ||
       (rota === 'enviar' && (m[0] === 'meus' || m[0] === 'simulados'));
     var ic = m[0] === 'painel' ? 'inicio' : ICONE_ROTA[m[0]];
     return '<button data-r="' + m[0] + '" class="' + (ativo ? 'ativo' : '') + '">' + icone(ic) + '<span>' + esc(m[1]) + '</span></button>';
@@ -2600,7 +2614,7 @@ VIEWS.questoes = function (m, p) {
     (adm ? '<button class="btn" id="exp">Exportar lote p/ curadoria</button><button class="btn" id="imp">Importar curadoria</button><button class="btn" id="fml">Fórmulas em LaTeX</button>' +
       '<button class="btn" id="impq">Importar questões</button><button class="btn" id="enviar-arq">Enviar arquivo de questões</button>' : '') +
     (adm || podeTemas() ? '<button class="btn" id="temas">Temas de redação</button>' : '') +
-    '<button class="btn" id="kit">Kit de correção</button>' +
+    '<button class="btn" id="kit">Kit de correção</button>' + (adm ? '<button class="btn" id="catalogo">Catálogo de erros</button>' : '') +
     '<button class="btn pri" id="nova">+ Nova questão</button>') + abasBanco(aba) +
     '<div class="card nao-imprimir">' + campoBusca('f-busca', p.busca, 'Palavras do comando ou das alternativas, ou o código da questão') + '<div class="linha">' +
     '<label class="campo" style="margin:0"><span>Situação</span><select id="f-status"><option value="">Todas</option>' +
@@ -2638,6 +2652,7 @@ VIEWS.questoes = function (m, p) {
   $('#nova').onclick = function () { formQuestao(null); };
   if ($('#temas')) $('#temas').onclick = function () { ir('temas'); };
   $('#kit').onclick = function () { ir('kit'); };
+  if ($('#catalogo')) $('#catalogo').onclick = function () { ir('catalogo'); };
   // kit de correção: o professor confere o que o Claude escreveu; a coordenação aprova o que foi validado
   call('listarKit', { resumo: true }).then(function (r) {
     var n = adm ? r.resumo.validadas : r.resumo.analise, alvo = $('#aviso-kit');
@@ -3486,6 +3501,137 @@ function podeTemas() {
   var ds = csv(S.user.disciplinas || '');
   return S.user.perfil === 'PROFESSOR' && (!ds.length || ds.indexOf('Redação') >= 0);
 }
+// ============================================================
+// CATÁLOGO DE ERROS (protocolo 4.3): o código de cada alternativa errada
+// ============================================================
+/** O que o código quer dizer, embaixo do diagnóstico de cada alternativa (o professor confere no De acordo) */
+function codigosNaQuestao(el, adm) {
+  var caixas = $$('.d-cod', el);
+  if (!caixas.length) return;
+  call('catalogoErros', {}).then(function (r) {
+    var cat = {}, novos = {};
+    r.codigos.forEach(function (c) { cat[c.codigo] = c; });
+    r.novos.forEach(function (c) { novos[c.codigo] = c; });
+    var desenhar = function (cx, cod) {
+      cod = String(cod || '').trim().toUpperCase();
+      if (!cod) { cx.innerHTML = adm ? '<span class="mut peq">Sem código do catálogo.</span>' : ''; return; }
+      var c = cat[cod], n = novos[cod];
+      cx.innerHTML = '<span class="cod-erro">' + esc(cod) + '</span>' +
+        (c ? ' <span class="d-cod-txt">' + esc(c.descricao) + '</span>' :
+          ' ' + tag(SIT_COD, 'NOVO') + (n && n.descricao ? ' <span class="d-cod-txt">' + esc(n.descricao) + '</span>' : ' <span class="d-cod-txt mut">Sem descrição.</span>'));
+    };
+    caixas.forEach(function (cx) { desenhar(cx, cx.getAttribute('data-cod')); });
+    if (!adm) return;
+    var dl = document.createElement('datalist'); dl.id = 'lista-cod';
+    dl.innerHTML = r.codigos.map(function (c) { return '<option value="' + esc(c.codigo) + '">' + esc(c.descricao) + '</option>'; }).join('');
+    el.appendChild(dl);
+    $$('.d-codigo', el).forEach(function (inp) {
+      inp.oninput = function () { desenhar($('.d-cod', inp.closest('.d-exp')), inp.value); };
+    });
+  }).catch(function () {});
+}
+
+/** Aviso de que alguém disse que o código desta alternativa não faz sentido */
+function avisoContestado(d) {
+  if (!d.contestado) return '';
+  return '<div class="aviso ambar peq"><b>' + esc(d.contestado.por) + ' avisou que o código não faz sentido' + (d.contestado.em ? ' (' + dataBr(d.contestado.em) + ')' : '') + ':</b> ' +
+    esc(d.contestado.texto) + '</div>';
+}
+
+var SIT_COD = { NOVO: ['Código novo, aguardando a coordenação', 'ambar'], APROVADO: ['Aprovado pela coordenação', 'verde'] };
+
+/** Coordenação: os códigos novos que a curadoria propôs (aprovar ou trocar) e o catálogo inteiro */
+VIEWS.catalogo = function (m, p) {
+  m.innerHTML = cabPag('Catálogo de erros', 'Cada alternativa errada recebe um código. Código novo só entra no catálogo com a sua aprovação.') +
+    '<div class="card nao-imprimir">' + campoBusca('cat-busca', p.busca, 'Código ou palavras da descrição') + '</div><div id="cat-novos"></div><div id="cat-lista"></div>';
+  var carregar = function () {
+    carregando($('#cat-lista'));
+    call('catalogoErros', {}).then(function (r) {
+      var nv = $('#cat-novos'), ls = $('#cat-lista');
+      if (!nv || !ls) return;
+      var opcoes = r.codigos.map(function (c) { return '<option value="' + esc(c.codigo) + '">' + esc(c.codigo + ' · ' + c.descricao) + '</option>'; }).join('');
+      nv.innerHTML = '<div class="card"><h2>Códigos novos para aprovar</h2>' + (!r.novos.length
+        ? '<p class="mut" style="margin:0">Nenhum código novo esperando. Quando a curadoria criar um, ele aparece aqui e no sino.</p>'
+        : '<p class="mut peq" style="margin-top:0">A curadoria não achou um código que servisse e criou estes. Aprove (confira a descrição) ou troque por um que já existe: as questões passam a usar o código escolhido.</p>' +
+          r.novos.map(function (n, i) {
+            return '<div class="cod-novo" data-i="' + i + '"><div class="q-meta"><span class="cod-erro">' + esc(n.codigo) + '</span>' + tag(SIT_COD, 'NOVO') +
+              '<span class="meta">' + esc(n.tipo) + ' · ' + n.questoes.length + (n.questoes.length === 1 ? ' alternativa' : ' alternativas') + '</span></div>' +
+              '<label class="campo"><span>O raciocínio errado, em uma frase</span><input type="text" class="cn-desc" value="' + esc(n.descricao) + '"></label>' +
+              '<label class="campo"><span>Exemplo</span><input type="text" class="cn-ex" value="' + esc(n.exemplo) + '"></label>' +
+              '<details class="peq"><summary>Onde a curadoria usou</summary><ul class="lista-hist">' + n.questoes.map(function (x) {
+                return '<li><a href="#" data-q="' + esc(x.id) + '">' + esc(x.id) + '</a> · ' + esc(x.disciplina) + ' · alternativa ' + esc(x.letra) +
+                  (x.autorNome ? ' · ' + esc(x.autorNome) : '') + '<br><b>' + esc(x.conceito) + ':</b> ' + esc(x.erro) + '</li>';
+              }).join('') + '</ul></details>' +
+              '<div class="linha cn-acoes"><label class="campo" style="margin:0;flex:3"><span>Trocar por um código do catálogo</span><select class="cn-por"><option value="">Escolha…</option>' + opcoes + '</select></label>' +
+              '<button class="btn cn-trocar">Trocar</button><button class="btn ok cn-aprovar">Aprovar</button></div></div>';
+          }).join('')) + '</div>';
+      var ct = r.contestados || [];
+      if (ct.length) nv.innerHTML += '<div class="card"><h2>Códigos que não fazem sentido</h2>' +
+        '<p class="mut peq" style="margin-top:0">Um professor avisou que o código de uma alternativa não combina com o erro. Mantenha o código ou troque só nesta alternativa.</p>' +
+        ct.map(function (x, i) {
+          return '<div class="cod-ct" data-i="' + i + '"><div class="q-meta"><span class="cod-erro">' + esc(x.codigo) + '</span>' +
+            '<span class="meta"><a href="#" data-q="' + esc(x.id) + '">' + esc(x.id) + '</a> · ' + esc(x.disciplina) + ' · alternativa ' + esc(x.letra) + '</span></div>' +
+            (x.descricao ? '<p class="peq" style="margin:0 0 4px">' + esc(x.descricao) + '</p>' : '') +
+            '<p class="peq" style="margin:0 0 6px"><b>' + esc(x.conceito) + ':</b> ' + esc(x.erro) + '</p>' +
+            '<div class="aviso ambar peq"><b>' + esc(x.contestado.por) + ' (' + dataBr(x.contestado.em) + '):</b> ' + esc(x.contestado.texto) + '</div>' +
+            '<div class="linha cn-acoes"><label class="campo" style="margin:0;flex:3"><span>Trocar por</span><select class="ct-por"><option value="">Escolha…</option>' + opcoes + '</select></label>' +
+            '<button class="btn ct-trocar">Trocar</button><button class="btn ok ct-manter">Manter o código</button></div></div>';
+        }).join('') + '</div>';
+      $$('.cod-ct', nv).forEach(function (bx) {
+        var x = ct[+bx.getAttribute('data-i')];
+        var resolver = function (btn, dados, msg) {
+          ocupado(btn, 'Gravando…', function () { return call('resolverContestacao', Object.assign({ id: x.id, letra: x.letra }, dados)); })
+            .then(function () { toast(msg); carregar(); }).catch(function () {});
+        };
+        $('.ct-manter', bx).onclick = function () { resolver(this, { decisao: 'MANTER' }, 'Código mantido.'); };
+        $('.ct-trocar', bx).onclick = function () {
+          var por = $('.ct-por', bx).value;
+          if (!por) { toast('Escolha o código que vai no lugar.', true); $('.ct-por', bx).focus(); return; }
+          resolver(this, { decisao: 'TROCAR', por: por }, 'Código trocado por ' + por + '.');
+        };
+      });
+      $$('a[data-q]', nv).forEach(function (a) { a.onclick = function (e) { e.preventDefault(); ir('questoes', { busca: a.getAttribute('data-q') }); }; });
+      $$('.cod-novo', nv).forEach(function (bx) {
+        var n = r.novos[+bx.getAttribute('data-i')];
+        $('.cn-aprovar', bx).onclick = function () {
+          var desc = $('.cn-desc', bx).value.trim();
+          if (!desc) { toast('Escreva o que o código quer dizer antes de aprovar.', true); $('.cn-desc', bx).focus(); return; }
+          ocupado(this, 'Aprovando…', function () { return call('decidirCodigoErro', { codigo: n.codigo, decisao: 'APROVAR', descricao: desc, exemplo: $('.cn-ex', bx).value.trim() }); })
+            .then(function () { toast(n.codigo + ' entrou no catálogo.'); carregar(); }).catch(function () {});
+        };
+        $('.cn-trocar', bx).onclick = function () {
+          var por = $('.cn-por', bx).value;
+          if (!por) { toast('Escolha o código que vai no lugar.', true); $('.cn-por', bx).focus(); return; }
+          ocupado(this, 'Trocando…', function () { return call('decidirCodigoErro', { codigo: n.codigo, decisao: 'TROCAR', por: por }); })
+            .then(function (x) { toast(n.codigo + ' trocado por ' + por + ' em ' + x.questoes.length + (x.questoes.length === 1 ? ' questão.' : ' questões.')); carregar(); }).catch(function () {});
+        };
+      });
+      var desenharLista = function () {
+        var b = $('#cat-busca') ? $('#cat-busca').value : '';
+        var ps = semAcento(b).split(/\s+/).filter(Boolean);
+        var sel = r.codigos.filter(function (c) {
+          var t = semAcento(c.codigo + ' ' + c.descricao + ' ' + c.exemplo + ' ' + c.tipo);
+          return ps.every(function (x) { return t.indexOf(x) >= 0; });
+        });
+        var grupos = {};
+        sel.forEach(function (c) { (grupos[c.tipo] = grupos[c.tipo] || []).push(c); });
+        ls.innerHTML = !sel.length ? '<div class="card vazio">Nenhum código com essas palavras.</div>' : Object.keys(grupos).map(function (g) {
+          return '<div class="card"><h2>' + esc(g === 'Transversal' ? 'Transversais (valem para qualquer matéria)' : g) + ' <span class="mut peq">' + grupos[g].length + '</span></h2>' +
+            '<div class="cat-lista">' + grupos[g].map(function (c) {
+              var n = (r.usos || {})[c.codigo] || 0;
+              return '<div class="cat-item"><span class="cod-erro">' + esc(c.codigo) + '</span><div><div>' + esc(c.descricao) +
+                (c.situacao === 'APROVADO' ? ' ' + tag(SIT_COD, 'APROVADO') : '') + (c.prioritario ? ' <span class="tag azul">prioritário 2027</span>' : '') + '</div>' +
+                '<div class="mut peq">' + (c.exemplo ? 'Ex.: ' + esc(c.exemplo) + ' · ' : '') + (n ? 'usado em ' + n + (n === 1 ? ' alternativa' : ' alternativas') : 'ainda não usado') + '</div></div></div>';
+            }).join('') + '</div></div>';
+        }).join('');
+      };
+      desenharLista();
+      $('#cat-busca').oninput = desenharLista;
+    }).catch(function (e) { $('#cat-lista').innerHTML = caixaErro(e); });
+  };
+  carregar();
+};
+
 VIEWS.temas = function (m) {
   var adm = S.user.perfil === 'ADM';
   m.innerHTML = cabPag('Temas de redação', adm ? 'Os temas que entram nos simulados com redação. Só os aprovados podem ser usados.'
@@ -3630,7 +3776,7 @@ function verQuestao(q, aoMudar) {
     var textoVersao = ad && ad.enunciado ? ad.enunciado : q.enunciado;
     h += '<div id="v-enun">' + enunciadoHtml(textoVersao, [], nFig) + '</div>';
     h += '<h3 style="margin:14px 0 2px">Alternativas e o que cada erro revela</h3>' +
-      '<p class="mut peq" style="margin-top:0">Ao lado de cada alternativa errada: por que o aluno a escolhe e qual deficiência isso mostra.</p>';
+      '<p class="mut peq" style="margin-top:0">Ao lado de cada alternativa errada: por que o aluno a escolhe, qual deficiência isso mostra e o código do erro no catálogo do MIRA.</p>';
     h += c.alternativas.map(function (l) {
       var mudou = ad && ad.alternativas[l] !== q.alternativas[l];
       var certa = l === gabVersao;
@@ -3643,11 +3789,15 @@ function verQuestao(q, aoMudar) {
       else if (adm) dir = '<div class="d-exp" data-l="' + l + '">' +
         '<label class="peq"><b>Deficiência</b> (rótulo curto)' + (d.plausivel === false ? ' <span class="tag ambar">fraca</span>' : '') +
         '<input type="text" class="d-conc" value="' + esc(d.conceito) + '"></label>' +
+        '<label class="peq"><b>Código do erro</b> (catálogo)<input type="text" class="d-codigo" list="lista-cod" autocomplete="off" value="' + esc(d.codigo || '') + '" placeholder="Ex.: T.UNIDADE"></label>' +
+        '<div class="d-cod" data-cod="' + esc(d.codigo || '') + '"></div>' + avisoContestado(d) +
         '<label class="peq"><b>Por que o aluno erra</b><textarea class="d-erro" rows="3">' + esc(d.erro) + '</textarea></label>' +
         '<label class="peq"><b>O que estudar</b><textarea class="d-rec" rows="2">' + esc(d.recomendacao) + '</textarea></label>' +
         '<label class="peq"><b>Missões para o aluno</b> (uma por linha, até 3)<textarea class="d-mis" rows="3">' + esc((d.missoes || []).join('\n')) + '</textarea></label></div>';
       else dir = '<div class="d-exp"><span class="rot">' + esc(d.conceito) + '</span>' +
         (d.plausivel === false ? ' <span class="tag ambar">distrator fraco</span>' : '') +
+        (d.codigo ? '<div class="d-cod" data-cod="' + esc(d.codigo) + '"></div>' + (d.contestado ? avisoContestado(d) :
+          autor ? '<div class="d-contestar peq"><a href="#" class="d-nfs" data-l="' + l + '">Este código não faz sentido?</a></div>' : '') : '') +
         '<p><b>Por que o aluno erra:</b> ' + esc(d.erro) + '</p>' +
         (d.recomendacao ? '<p><b>O que estudar:</b> ' + esc(d.recomendacao) + '</p>' : '') +
         (d.missoes && d.missoes.length ? '<p style="margin-bottom:2px"><b>Missões para o aluno que errar aqui:</b></p><ul class="d-mis-lista">' +
@@ -3671,11 +3821,11 @@ function verQuestao(q, aoMudar) {
   if (analisar) {
     h += '<div class="card parecer"><h3 style="margin-top:0">' + (autor ? 'Sua análise' : 'Análise do professor (' + esc(q.autorNome) + ')') + '</h3>' +
       (!autor ? '<p class="mut peq" style="margin-top:0">Como coordenação, você pode registrar a análise no lugar do professor.</p>' : '') +
-      '<p class="peq" style="margin-top:0">Concorda com ' + (ad ? 'a adaptação, ' : '') + 'o gabarito, os diagnósticos, as missões e o kit de correção? Se sim, clique em <b>De acordo</b>' +
+      '<p class="peq" style="margin-top:0">Concorda com ' + (ad ? 'a adaptação, ' : '') + 'o gabarito, os diagnósticos, o código de cada erro, as missões e o kit de correção? Se sim, clique em <b>De acordo</b>' +
       (ad ? ' e a versão adaptada passa a valer' : '') + '. As missões e as questões do kit vão para os alunos que errarem esta questão. ' +
       'Uma questão do kit você pode editar ou pedir para refazer ali mesmo, sem segurar o resto. Se algo da questão precisa mudar, descreva abaixo: o pedido vai para a próxima curadoria.</p>' +
       '<label class="campo"><span>O que deve ser alterado (só se não estiver de acordo)</span>' +
-      '<textarea id="p-com" rows="3" placeholder="Ex.: na alternativa D, prefiro um erro de sinal no calor do gelo; manter o valor 20 °C."></textarea></label>' +
+      '<textarea id="p-com" rows="3" placeholder="Ex.: na alternativa D, o erro é de sinal (T.SINAL), não de unidade; manter o valor 20 °C."></textarea></label>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">' +
       '<button class="btn" id="p-aj">Pedir alteração</button><button class="btn ok" id="p-ok">De acordo</button></div></div>';
   }
@@ -3707,6 +3857,24 @@ function verQuestao(q, aoMudar) {
     });
   }
   if (cur) kitNaQuestao(q, cur, md, function () { md.fechar(); verQuestao(q, aoMudar); });
+  if (cur) codigosNaQuestao(md.el, adm);
+  $$('.d-nfs', md.el).forEach(function (b) {
+    b.onclick = function (e) {
+      e.preventDefault();
+      var caixa = b.parentNode, l = b.getAttribute('data-l');
+      caixa.innerHTML = '<label class="peq"><b>Por que o código não faz sentido?</b> A coordenação recebe o aviso; o De acordo continua liberado.' +
+        '<textarea rows="2" class="nfs-txt" placeholder="Ex.: quem marca esta alternativa erra o sinal, não a unidade."></textarea></label>' +
+        '<div style="display:flex;justify-content:flex-end"><button class="btn nfs-env">Avisar a coordenação</button></div>';
+      $('.nfs-txt', caixa).focus();
+      $('.nfs-env', caixa).onclick = function () {
+        var t = $('.nfs-txt', caixa).value.trim();
+        if (!t) { toast('Escreva por que o código não faz sentido.', true); return; }
+        ocupado(this, 'Enviando…', function () { return call('contestarCodigoErro', { id: q.id, letra: l, texto: t }); })
+          .then(function () { caixa.innerHTML = avisoContestado({ contestado: { por: S.user.nome, em: '', texto: t } }); toast('Aviso enviado à coordenação.'); })
+          .catch(function () {});
+      };
+    };
+  });
   var depois = function (nova, msg) {
     md.fechar(); toast(msg);
     if (aoMudar) aoMudar();
@@ -3743,6 +3911,8 @@ function verQuestao(q, aoMudar) {
         var l = el.getAttribute('data-l');
         copia.distratores[l].erro = $('.d-erro', el).value;
         copia.distratores[l].conceito = $('.d-conc', el).value;
+        var cod = $('.d-codigo', el).value.trim().toUpperCase().replace(/\s+/g, '');
+        if (cod) copia.distratores[l].codigo = cod; else delete copia.distratores[l].codigo;
         copia.distratores[l].recomendacao = $('.d-rec', el).value;
         copia.distratores[l].missoes = $('.d-mis', el).value.split('\n').map(function (t) { return t.replace(/^\s*[-•*]\s*/, '').trim(); })
           .filter(Boolean).slice(0, 3);
