@@ -620,6 +620,10 @@
   .w-gab { display: flex; gap: 6px; flex-wrap: wrap; }
   .w-item { border: 1px solid var(--n-200); border-radius: var(--r-ctl); padding: 10px 14px 12px; margin: 0 0 12px; }
   .w-item legend { padding: 0 6px; font-weight: 700; color: var(--marca-700); }
+  .w-extra { margin: 4px 0 8px; }
+  .w-extra > summary { cursor: pointer; color: var(--marca-700); font-weight: 700; font-size: 14px; padding: 4px 0; }
+  .w-mis { margin-top: 8px; }
+  .w-mis ul { margin: 4px 0 0; padding-left: 20px; }
   .w-turmas { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 6px 0; }
   .w-chk { display: inline-flex; align-items: center; gap: 6px; }
   .w-lanc { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--n-200); }
@@ -7475,7 +7479,7 @@ var SIT_W = {
 };
 var REGUA_W = { APRENDIDO: ['Foi bem', 'verde'], EM_PARTE: ['Em parte', 'ambar'], RETOMAR: ['Retomar', 'verm'], ANULADO: ['Anulado', ''] };
 var VEREDITO_W = {
-  SEGUIR: ['Pode seguir', 'A turma foi bem em todos os temas desta semana (70% ou mais de acerto).'],
+  SEGUIR: ['Pode seguir', 'A turma foi bem em todos os temas desta semana (60% ou mais de acerto).'],
   SEGUIR_REFORCANDO: ['Pode seguir, reforçando', 'Nenhum tema ficou para retomar, mas algum ficou só em parte: vale uma revisão rápida.'],
   RETOMAR: ['Retome antes de seguir', 'Pelo menos um tema ficou abaixo da régua. Veja quais e retome antes do conteúdo novo.'],
   SEM_RESPOSTAS: ['Ainda sem respostas', 'O relatório aparece quando os alunos responderem.']
@@ -7485,7 +7489,8 @@ var REGRA_PAS = 'Certo vale +1, errado vale −1 e em branco vale 0: um erro anu
 
 VIEWS.semanal = function (m, p) {
   p = p || {};
-  if (S.user.perfil === 'ALUNO') return p.id ? semanalAluno(m, p.id) : listaSemanalAluno(m);
+  if (S.user.perfil === 'ALUNO') return p.ck ? checagemSemanalAluno(m, p.ck) : p.id ? semanalAluno(m, p.id) : listaSemanalAluno(m);
+  if (p.ck) return painelChecagemSemanal(m, p);
   if (p.id) return relatorioSemanal(m, p);
   return listaSemanal(m, p);
 };
@@ -7496,16 +7501,18 @@ function minSeg(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) +
 
 // ---------------------------------------------------------------- coordenação e professor: lista
 function listaSemanal(m, p) {
-  var aba = p.aba === 'evolucao' ? 'evolucao' : 'lista';
+  var aba = p.aba === 'evolucao' || p.aba === 'checagens' ? p.aba : 'lista';
   m.innerHTML = cabPag('Avaliação semanal', 'Itens de Certo ou Errado sobre o conteúdo da semana, respondidos no celular, com a regra do PAS',
     '<button class="btn pri" id="w-nova">Nova avaliação</button>') +
     '<div class="abas" role="tablist"><button role="tab" data-aba="lista" class="' + (aba === 'lista' ? 'ativa' : '') + '">Avaliações</button>' +
+    '<button role="tab" data-aba="checagens" class="' + (aba === 'checagens' ? 'ativa' : '') + '">Checagem</button>' +
     '<button role="tab" data-aba="evolucao" class="' + (aba === 'evolucao' ? 'ativa' : '') + '">Evolução</button></div><div id="w-area"></div>';
   $$('[data-aba]', m).forEach(function (b) { b.onclick = function () { ir('semanal', { aba: b.getAttribute('data-aba') }, 'voltar'); }; });
   var area = $('#w-area'); carregando(area);
   return call('listarSemanais').then(function (r) {
     $('#w-nova').onclick = function () { formSemanal(null, r.turmas); };
     if (aba === 'evolucao') return evolucaoSemanal(area, p, r);
+    if (aba === 'checagens') return checagensSemanais(area, p);
     if (!r.avaliacoes.length) {
       area.innerHTML = '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma avaliação semanal ainda.' +
         '<p class="mut peq" style="margin:6px 0 0">Monte a primeira em Nova avaliação: uns 5 itens de Certo ou Errado sobre o que a turma viu na semana.</p></div>';
@@ -7517,7 +7524,8 @@ function listaSemanal(m, p) {
         : '<button class="btn pri" data-a="ver" data-i="' + i + '">Ver relatório</button>' +
           (s.status === 'ABERTA' ? '<button class="btn" data-a="encerrar" data-i="' + i + '">Encerrar</button>' : '<button class="btn" data-a="reabrir" data-i="' + i + '">Reabrir</button>') +
           '<button class="btn" data-a="editar" data-i="' + i + '">Gabarito e comentários</button>';
-      return '<div class="card"><div class="q-meta">' + tag(STATUS_W, s.status) + '<span class="tag azul">' + esc(s.disciplina) + '</span>' +
+      if (S.user.perfil === 'ADM' && s.status !== 'ENCERRADA') acoes += '<button class="btn" data-a="sorteio" data-i="' + i + '">' + (s.sorteio ? 'Tirar do sorteio' : 'Pôr no sorteio do piloto') + '</button>';
+      return '<div class="card"><div class="q-meta">' + tag(STATUS_W, s.status) + (s.sorteio ? '<span class="tag st azul">Sorteio do piloto</span>' : '') + '<span class="tag azul">' + esc(s.disciplina) + '</span>' +
         '<span class="tag">Turmas ' + esc(s.turmas) + '</span><span class="tag">' + s.itens.length + (s.itens.length === 1 ? ' item' : ' itens') + ' · ' + s.duracao + ' min</span></div>' +
         '<h2 class="meu-tit">' + esc(s.titulo) + '</h2><div class="meu-cod">' + dataBr(s.data) +
         (s.status !== 'RASCUNHO' ? ' · ' + s.respostas + ' de ' + s.alunos + ' responderam' : '') + '</div>' +
@@ -7528,6 +7536,10 @@ function listaSemanal(m, p) {
       b.onclick = function () {
         if (a === 'ver') return ir('semanal', { id: s.id });
         if (a === 'editar') return formSemanal(s, r.turmas);
+        if (a === 'sorteio') return confirmar(s.sorteio ? 'Tirar "' + s.titulo + '" do sorteio do piloto?'
+          : 'Pôr "' + s.titulo + '" no sorteio do piloto? Ao encerrar, os erros de cada aluno vão para dois lotes: o lote 1 recebe o comentário e as missões na hora; o lote 2, depois da checagem em sala. Os professores não veem os lotes.', s.sorteio ? 'Tirar' : 'Pôr no sorteio').then(function () {
+          return ocupado(b, 'Salvando…', function () { return call('pilotoSemanal', { id: s.id, sorteio: !s.sorteio }); }).then(function () { toast(s.sorteio ? 'Fora do sorteio.' : 'No sorteio do piloto.'); ir('semanal', p, 'voltar'); });
+        });
         if (a === 'excluir') return confirmar('Excluir "' + s.titulo + '"?', 'Excluir').then(function () {
           return ocupado(b, 'Excluindo…', function () { return call('excluirSemanal', { id: s.id }); }).then(function () { toast('Avaliação excluída.'); ir('semanal', p, 'voltar'); });
         });
@@ -7573,8 +7585,11 @@ function formSemanal(s, turmasConhecidas) {
     '<label class="campo"><span>Texto de apoio (opcional, aparece antes dos itens)</span><textarea id="w-base" rows="3"' + (trava ? ' disabled' : '') + '>' + esc(s ? s.textoBase : '') + '</textarea></label>' +
     '<div id="w-itens"></div>' + (trava ? '' : '<button type="button" class="btn" id="w-mais">Mais um item</button>') +
     '<p class="mut peq">' + esc(REGRA_PAS) + ' Fórmulas em LaTeX, entre cifrões ($v = \\Delta s / \\Delta t$).</p>' +
+    '<datalist id="w-cat"></datalist>' +
     '<div class="linha" style="justify-content:flex-end;flex-wrap:nowrap"><button type="button" class="btn fechar" style="flex:none">Cancelar</button>' +
     '<button type="submit" class="btn pri" style="flex:none">Salvar</button></div></form>', true);
+  ABERTOS_W = {};
+  carregarCatalogoW(md.el);
   var desenhar = function () {
     $('#w-itens', md.el).innerHTML = itens.map(function (it, i) {
       return '<fieldset class="w-item"><legend>Item ' + (i + 1) + '</legend>' +
@@ -7585,10 +7600,19 @@ function formSemanal(s, turmasConhecidas) {
         }).join('') + '</div></div>' +
         '<label class="campo"><span>Tema da semana</span><input type="text" maxlength="120" data-k="tema" data-i="' + i + '" value="' + esc(it.tema) + '" placeholder="Ex.: Leis de Newton"></label></div>' +
         '<label class="campo"><span>Comentário para o aluno (por que é certo ou errado)</span><textarea rows="2" data-k="comentario" data-i="' + i + '">' + esc(it.comentario) + '</textarea></label>' +
+        extrasItemSemanal(it, i) +
         (!trava && itens.length > 1 ? '<button type="button" class="btn peq disc" data-tirar="' + i + '">Tirar este item</button>' : '') + '</fieldset>';
     }).join('');
     $$('[data-k]', md.el).forEach(function (c) { c.oninput = function () { itens[+c.getAttribute('data-i')][c.getAttribute('data-k')] = c.value; }; });
     $$('[data-gab]', md.el).forEach(function (b) { b.onclick = function () { itens[+b.getAttribute('data-i')].gabarito = b.getAttribute('data-gab'); desenhar(); }; });
+    $$('[data-gk]', md.el).forEach(function (c) {
+      c.oninput = function () { var it = itens[+c.getAttribute('data-i')]; it.gemea = Object.assign({}, it.gemea || {}); it.gemea[c.getAttribute('data-gk')] = c.value; };
+    });
+    $$('[data-ggab]', md.el).forEach(function (b) {
+      b.onclick = function () { var it = itens[+b.getAttribute('data-i')]; it.gemea = Object.assign({}, it.gemea || {}); it.gemea.gabarito = b.getAttribute('data-ggab'); desenhar(); };
+    });
+    $$('[data-mis]', md.el).forEach(function (c) { c.oninput = function () { itens[+c.getAttribute('data-i')].missoes = c.value; }; });
+    $$('details.w-extra', md.el).forEach(function (d) { d.ontoggle = function () { ABERTOS_W[d.getAttribute('data-i')] = d.open; }; });
     $$('[data-tirar]', md.el).forEach(function (b) { b.onclick = function () { itens.splice(+b.getAttribute('data-tirar'), 1); desenhar(); }; });
   };
   desenhar();
@@ -7598,7 +7622,11 @@ function formSemanal(s, turmasConhecidas) {
     var tur = $('#w-tur-txt', md.el) ? $('#w-tur-txt', md.el).value : $$('.w-turmas input:checked', md.el).map(function (c) { return c.value; }).join(', ');
     var dados = { id: s ? s.id : '', titulo: $('#w-tit', md.el).value, data: $('#w-data', md.el).value, disciplina: $('#w-disc', md.el).value,
       duracao: $('#w-dur', md.el).value, turmas: tur, textoBase: $('#w-base', md.el).value,
-      itens: itens.filter(function (x) { return x.texto.trim() || x.gabarito; }) };
+      itens: itens.filter(function (x) { return x.texto.trim() || x.gabarito; }).map(function (x) {
+        var y = Object.assign({}, x);
+        if (y.gemea && !String(y.gemea.texto || '').trim() && !y.gemea.gabarito) delete y.gemea;
+        return y;
+      }) };
     ocupado($('button[type=submit]', md.el), 'Salvando…', function () { return call('salvarSemanal', dados); }).then(function () {
       md.fechar(); toast(s ? 'Avaliação atualizada.' : 'Avaliação salva como rascunho. Abra para os alunos quando for a hora.');
       ir('semanal', S.params, 'voltar');
@@ -7709,24 +7737,31 @@ function evolucaoSemanal(area, p, lista) {
 function listaSemanalAluno(m) {
   m.innerHTML = cabPag('Avaliação da semana', 'Itens de Certo ou Errado sobre o que você estudou na semana') + '<div id="w-area"></div>';
   var area = $('#w-area'); carregando(area);
-  return call('listarSemanais').then(function (ls) {
+  return Promise.all([call('listarSemanais'), call('minhasChecagensSemanais').catch(function () { return []; })]).then(function (rr) {
+    var ls = rr[0], cks = rr[1];
+    var topo = cks.map(function (c) {
+      return '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, c.situacao === 'FAZENDO' ? 'Em andamento' : 'Aberta agora', qtd(c.n, 'item', 'itens')) +
+        '<p style="margin-top:0">Itens de Certo ou Errado parecidos com os que você errou nas últimas semanas. Faça em sala, sem consulta, quando o professor avisar.</p>' +
+        '<button class="btn pri" data-ck="' + esc(c.id) + '" style="flex:none">' + (c.situacao === 'FAZENDO' ? 'Continuar' : 'Abrir a checagem') + '</button></div>';
+    }).join('');
     if (!ls.length) {
-      area.innerHTML = '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma avaliação por enquanto.' +
+      area.innerHTML = topo + '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma avaliação por enquanto.' +
         '<p class="mut peq" style="margin:6px 0 0">Ela aparece aqui quando o professor abrir a avaliação da semana.</p></div>';
       return;
     }
     var abertas = ls.filter(function (s) { return s.status === 'ABERTA' && s.situacao !== 'ENVIADA'; }).length;
-    area.innerHTML = '<div class="card cx">' + faixaCx('Avaliação da semana', abertas ? 'Para fazer' : 'Em dia', abertas ? String(abertas) : ls.length + (ls.length === 1 ? ' avaliação' : ' avaliações')) +
+    area.innerHTML = topo + '<div class="card cx">' + faixaCx('Avaliação da semana', abertas ? 'Para fazer' : 'Em dia', abertas ? String(abertas) : ls.length + (ls.length === 1 ? ' avaliação' : ' avaliações')) +
       '<div class="ex-lista">' + ls.map(function (s, i) {
         var sub = s.status === 'ENCERRADA'
           ? (s.resultado ? qtd(s.resultado.certos, 'certo', 'certos') + ', ' + qtd(s.resultado.erros, 'errado', 'errados') + ' · ' + pontosTxt(s.resultado.pontos) + (Math.abs(s.resultado.pontos) === 1 ? ' ponto' : ' pontos') : 'Você não fez')
           : s.situacao === 'ENVIADA' ? 'Enviada: a correção aparece quando o professor encerrar'
             : s.itens + ' itens · ' + s.duracao + ' minutos';
-        var t = s.status === 'ENCERRADA' ? (s.resultado ? '<span class="tag st azul">Correção</span>' : '') : tag(SIT_W, s.situacao);
+        var t = s.rapida ? '<span class="tag st ambar">Uma pergunta</span>' : s.status === 'ENCERRADA' ? (s.resultado ? '<span class="tag st azul">Correção</span>' : '') : tag(SIT_W, s.situacao);
         return '<button class="ex-linha" data-i="' + i + '"><span class="ex-txt"><b>' + esc(s.titulo) + '</b><small>' + esc(s.disciplina) + ' · ' + esc(sub) + '</small></span>' +
           t + '<span class="ex-seta"></span></button>';
       }).join('') + '</div></div>';
     $$('[data-i]', area).forEach(function (b) { b.onclick = function () { ir('semanal', { id: ls[+b.getAttribute('data-i')].id }); }; });
+    $$('[data-ck]', area).forEach(function (b) { b.onclick = function () { ir('semanal', { ck: b.getAttribute('data-ck') }); }; });
   });
 }
 
@@ -7739,6 +7774,7 @@ function semanalAluno(m, id) {
   return call('listarSemanais').then(function (ls) {
     var s = ls.filter(function (x) { return x.id === id; })[0];
     if (!s) throw new Error('Avaliação não encontrada.');
+    if (s.rapida) return rapidaSemanalAluno(m, s);
     if (s.status === 'ENCERRADA') return correcaoSemanalAluno(m, s);
     if (s.situacao === 'ENVIADA') {
       m.innerHTML = '<div class="card cx">' + faixaCx(s.disciplina + ' · ' + s.titulo, 'Respostas enviadas', s.itens + ' itens') +
@@ -7821,8 +7857,253 @@ function correcaoSemanalAluno(m, s) {
         return '<div class="cx-item"><div class="cx-num">' + (i < 9 ? '0' : '') + (i + 1) + '</div><div><div class="w-afirm">' + esc(it.texto) + '</div>' +
           '<div class="cx-cab" style="margin-top:6px">' + sit + '<span class="mut peq">Gabarito: <b>' + GAB_W[it.gabarito] + '</b>' +
           (it.marcada ? ' · você marcou ' + GAB_W[it.marcada] : '') + '</span>' + (it.tema ? '<span class="cx-mat">' + esc(it.tema) + '</span>' : '') + '</div>' +
-          (it.comentario ? '<p class="peq" style="margin:8px 0 0">' + esc(it.comentario) + '</p>' : '') + '</div></div>';
+          (it.comentario ? '<p class="peq" style="margin:8px 0 0">' + esc(it.comentario) + '</p>' : '') +
+          (it.aguarda ? '<p class="mut peq" style="margin:8px 0 0">O comentário e o que estudar deste item chegam depois da checagem em sala.</p>' : '') +
+          (it.missoes && it.missoes.length ? '<div class="w-mis"><b class="peq">Para estudar</b><ul>' + it.missoes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '') +
+          '</div></div>';
       }).join('') + '</div></div>';
+  });
+}
+// ---------------------------------------------------------------- piloto do 2º ano (SemanalPiloto.gs)
+var ABERTOS_W = {};
+var CAT_W = null;
+/** Lista de códigos do catálogo para o campo "Código do erro" (carrega uma vez) */
+function carregarCatalogoW(el) {
+  var pinta = function () {
+    var dl = $('#w-cat', el);
+    if (dl && CAT_W) dl.innerHTML = CAT_W.map(function (x) { return '<option value="' + esc(x.codigo) + '">' + esc(x.descricao) + '</option>'; }).join('');
+  };
+  if (CAT_W) return pinta();
+  call('catalogoErros', {}).then(function (c) {
+    CAT_W = (c.codigos || []).filter(function (x) { return /^(FIS|T)\./.test(x.codigo); }).concat((c.codigos || []).filter(function (x) { return !/^(FIS|T)\./.test(x.codigo); }));
+    pinta();
+  }).catch(function () { });
+}
+
+/** No formulário: código do erro, missões e gêmea de um item (para o sorteio do piloto; podem ser escritos depois de aberta) */
+function extrasItemSemanal(it, i) {
+  var g = it.gemea || {}, ms = Array.isArray(it.missoes) ? it.missoes.join('\n') : (it.missoes || '');
+  var tem = it.codigo || ms || g.texto;
+  return '<details class="w-extra" data-i="' + i + '"' + (ABERTOS_W[i] ? ' open' : '') + '><summary>Código do erro, missões e gêmea' + (tem ? ' <span class="mut peq">(preenchido)</span>' : '') + '</summary>' +
+    '<p class="mut peq" style="margin:6px 0 8px">Para o sorteio do piloto: quem julgar errado abre este erro. Dá para escrever depois de aberta.</p>' +
+    '<label class="campo"><span>Código do erro (do catálogo)</span><input type="text" list="w-cat" data-k="codigo" data-i="' + i + '" value="' + esc(it.codigo || '') + '" placeholder="Ex.: FIS.CALORTEMP"></label>' +
+    '<label class="campo"><span>Missões, uma por linha (até 3, começando com verbo)</span><textarea rows="2" data-mis="1" data-i="' + i + '">' + esc(ms) + '</textarea></label>' +
+    '<label class="campo"><span>Gêmea: a mesma ideia, em outro contexto (vai para a checagem em sala)</span><textarea rows="2" data-gk="texto" data-i="' + i + '">' + esc(g.texto || '') + '</textarea></label>' +
+    '<div class="linha" style="align-items:flex-end"><div class="campo" style="flex:0 1 auto"><span>Gabarito da gêmea</span><div class="w-gab">' + ['C', 'E'].map(function (x) {
+      return '<button type="button" class="btn peq' + (g.gabarito === x ? ' pri' : '') + '" aria-pressed="' + (g.gabarito === x) + '" data-ggab="' + x + '" data-i="' + i + '">' + GAB_W[x] + '</button>';
+    }).join('') + '</div></div>' +
+    '<label class="campo"><span>Comentário da gêmea</span><input type="text" data-gk="comentario" data-i="' + i + '" value="' + esc(g.comentario || '') + '"></label></div></details>';
+}
+
+var SIT_CKW = { NAO_COMECOU: ['Não começou', 'ambar'], FAZENDO: ['Fazendo', 'azul'], FEITA: ['Feita', 'verde'], FALTOU: ['Falta', ''], SEM_ITENS: ['Sem itens', ''], NAO_FEZ: ['Não fez', ''] };
+var STATUS_CKW = { ABERTA: ['Aberta', 'verde'], ENCERRADA: ['Encerrada', 'azul'] };
+
+/** Aba Checagem em sala: turmas prontas para abrir e as checagens já abertas */
+function checagensSemanais(area, p) {
+  carregando(area);
+  return call('checagensSemanais').then(function (r) {
+    var prontas = r.prontas.length ? '<div class="card"><h2>Prontas para a checagem</h2><p class="mut peq" style="margin-top:0">A cada 2 semanas, em sala: ' +
+      '5 minutos a mais, até 6 itens por aluno, gêmeas dos erros das avaliações do sorteio.</p>' + r.prontas.map(function (x, i) {
+        return '<div class="ex-linha" style="cursor:default"><span class="ex-txt"><b>Turma ' + esc(x.turma) + ' · ' + esc(x.disciplina) + '</b><small>' + esc(x.semanais.join(' + ')) + '</small></span>' +
+          '<button class="btn pri peq" data-abrir="' + i + '" style="flex:none">Abrir agora</button></div>';
+      }).join('') + '</div>' : '';
+    area.innerHTML = prontas + (r.checagens.length ? '<div class="card"><h2>Checagens</h2>' + r.checagens.map(function (c, i) {
+      return '<button class="ex-linha" data-ver="' + i + '"><span class="ex-txt"><b>Turma ' + esc(c.turmas) + ' · ' + esc(c.titulo.replace(/^Checagem · /, '')) + '</b><small>' +
+        (c.abertaEm ? dataBr(c.abertaEm.slice(0, 10)) + ' · ' : '') + c.feitas + ' de ' + c.alunos + ' fizeram</small></span>' + tag(STATUS_CKW, c.status) + '<span class="ex-seta"></span></button>';
+    }).join('') + '</div>' : (prontas ? '' : '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma checagem por enquanto.' +
+      '<p class="mut peq" style="margin:6px 0 0">Ela fica pronta quando uma avaliação do sorteio do piloto for encerrada.</p></div>'));
+    $$('[data-abrir]', area).forEach(function (b) {
+      var x = r.prontas[+b.getAttribute('data-abrir')];
+      b.onclick = function () {
+        confirmar('Abrir a checagem da turma ' + x.turma + ' agora? Os alunos têm 5 minutos, a partir de Começar, para responder no celular, sem consulta.', 'Abrir').then(function () {
+          return ocupado(b, 'Abrindo…', function () { return call('checagemSemanal', { op: 'ABRIR', turma: x.turma, disciplina: x.disciplina }); })
+            .then(function (c) { toast('Checagem aberta: avise a turma.'); ir('semanal', { ck: c.id }); });
+        });
+      };
+    });
+    $$('[data-ver]', area).forEach(function (b) { b.onclick = function () { ir('semanal', { ck: r.checagens[+b.getAttribute('data-ver')].id }); }; });
+  });
+}
+
+/** Acompanhar uma checagem: quem fez, faltas; a coordenação vê também a medida */
+function painelChecagemSemanal(m, p) {
+  carregando(m);
+  return call('painelChecagemSemanal', { id: p.ck }).then(function (d) {
+    var c = d.checagem, feitas = d.alunos.filter(function (a) { return a.situacao === 'FEITA'; }).length;
+    var med = d.medida, rap = d.rapida;
+    m.innerHTML = cabPag('Checagem em sala', 'Turma ' + esc(c.turmas) + ' · ' + esc(c.disciplina) + ' · ' + c.minutos + ' minutos, até ' + c.maxGemeas + ' itens',
+      c.status === 'ABERTA' ? '<button class="btn pri" id="ckw-enc">Encerrar</button>' : '<button class="btn" id="ckw-reab">Reabrir</button>') +
+      '<div class="card cx so-faixa">' + faixaCx(c.semanais.map(function (s) { return s.titulo; }).join(' + '), c.status === 'ABERTA' ? 'Aberta' : 'Encerrada', feitas + ' de ' + d.alunos.length) + '</div>' +
+      (med ? '<div class="card"><h2>Medida do piloto <span class="mut peq">(só a coordenação vê)</span></h2>' +
+        (med.diferenca ? '<p style="margin-top:0">Lote 1 − lote 2, em pontos de acerto por aluno: <b>' + num(med.diferenca.media) + '</b>' +
+          (med.diferenca.de !== null ? ' (intervalo de 95%: ' + num(med.diferenca.de) + ' a ' + num(med.diferenca.ate) + ')' : '') + ', com ' + qtd(med.entraram, 'aluno', 'alunos') + '.</p>'
+          : '<p style="margin-top:0">Ainda sem alunos com itens dos dois lotes.</p>') +
+        '<p class="mut peq">Acerto no lote 1: ' + med.acertos[1] + ' de ' + med.itens[1] + ' · lote 2: ' + med.acertos[2] + ' de ' + med.itens[2] +
+        ' · em branco: ' + (med.brancos[1] + med.brancos[2]) + (med.comTempo ? ' · tempo médio: ' + minSeg(med.segundos / med.comTempo) : '') +
+        '. No 2º ano o sorteio é exploratório: com poucos itens e 50% de chance no chute, só diferenças grandes aparecem.</p>' +
+        (rap && rap.sorteadas ? '<h3>Pesquisa rápida das semanas</h3><p class="mut peq" style="margin-top:0">' + rap.respondidas + ' respondidas, ' + rap.pulos + ' puladas, de ' + rap.sorteadas + '.</p>' +
+          rap.porCodigo.map(function (x) { return '<div class="peq"><b>' + esc(x.codigo) + '</b> ' + esc(x.descricao) + ': ' + x.previsto + ' de ' + x.respostas + ' escolheram o previsto (' + qtd(x.itens, 'item', 'itens') + ')</div>'; }).join('') : '') +
+        '<div class="meu-acoes" style="margin-top:10px"><button class="btn" id="ckw-dados">Baixar os dados (sem nomes)</button></div></div>' : '') +
+      '<div class="card"><h2>Alunos</h2><div class="rolagem"><table class="tab"><tr><th>Aluno</th><th>Situação</th><th>Itens</th><th>Tempo</th><th></th></tr>' +
+      d.alunos.map(function (a, i) {
+        var acao = a.situacao === 'FALTOU' ? '<button class="btn peq" data-tirar="' + i + '">Tirar a falta</button>'
+          : a.situacao === 'NAO_COMECOU' || a.situacao === 'NAO_FEZ' ? '<button class="btn peq" data-falta="' + i + '">Registrar falta</button>' : '';
+        return '<tr><td>' + esc(a.nome) + '</td><td>' + tag(SIT_CKW, a.situacao) + (a.falta ? ' <span class="mut peq">' + esc(MOTIVOS_FALTA[a.falta] || '') + '</span>' : '') + '</td>' +
+          '<td>' + (a.n ? (a.situacao === 'FEITA' || a.situacao === 'FAZENDO' ? a.respondidas + ' de ' : '') + a.n : '—') + '</td><td>' + (a.segundos !== null ? minSeg(a.segundos) : '—') + '</td><td>' + acao + '</td></tr>';
+      }).join('') + '</table></div></div>';
+    var recarregar = function () { ir('semanal', p, 'voltar'); };
+    if ($('#ckw-enc')) $('#ckw-enc').onclick = function () {
+      var b = this;
+      confirmar('Encerrar a checagem? Quem não fez não faz mais, e o lote 2 chega para todos.', 'Encerrar').then(function () {
+        return ocupado(b, 'Encerrando…', function () { return call('checagemSemanal', { op: 'ENCERRAR', id: c.id }); }).then(function () { toast('Checagem encerrada.'); recarregar(); });
+      });
+    };
+    if ($('#ckw-reab')) $('#ckw-reab').onclick = function () {
+      var b = this;
+      ocupado(b, 'Reabrindo…', function () { return call('checagemSemanal', { op: 'REABRIR', id: c.id }); }).then(function () { toast('Checagem reaberta.'); recarregar(); });
+    };
+    $$('[data-falta]', m).forEach(function (b) {
+      var a = d.alunos[+b.getAttribute('data-falta')];
+      b.onclick = function () {
+        var md = modal(topoModal('Falta na checagem · ' + a.nome) + '<div class="teste-alts">' + Object.keys(MOTIVOS_FALTA).map(function (k) {
+          return '<button class="btn" data-mot="' + k + '">' + esc(MOTIVOS_FALTA[k]) + '</button>';
+        }).join('') + '</div>', true);
+        $$('[data-mot]', md.el).forEach(function (x) {
+          x.onclick = function () {
+            ocupado(x, 'Salvando…', function () { return call('faltaChecagemSemanal', { id: c.id, alunoId: a.id, motivo: x.getAttribute('data-mot') }); })
+              .then(function () { md.fechar(); toast('Falta registrada.'); recarregar(); });
+          };
+        });
+      };
+    });
+    $$('[data-tirar]', m).forEach(function (b) {
+      var a = d.alunos[+b.getAttribute('data-tirar')];
+      b.onclick = function () { ocupado(b, 'Salvando…', function () { return call('faltaChecagemSemanal', { id: c.id, alunoId: a.id, remover: true }); }).then(function () { toast('Falta apagada.'); recarregar(); }); };
+    });
+    if ($('#ckw-dados')) $('#ckw-dados').onclick = function () {
+      ocupado(this, 'Montando…', function () { return call('dadosChecagemSemanal', { id: c.id }); }).then(function (r) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + r.csv], { type: 'text/csv;charset=utf-8' }));
+        a.download = r.nome; document.body.appendChild(a); a.click(); a.remove();
+        toast(r.linhas + ' linhas baixadas.');
+      });
+    };
+  });
+}
+
+// ---------------------------------------------------------------- aluno: checagem em sala e pesquisa rápida
+function checagemSemanalAluno(m, id) {
+  pararRelogioW();
+  carregando(m);
+  return call('minhaChecagemSemanal', { id: id }).then(function (c) {
+    if (c.situacao === 'FAZENDO') return responderChecagemW(m, c);
+    if (c.situacao === 'FEITA') return resultadoChecagemW(m, c);
+    if (c.situacao === 'NAO_COMECOU') {
+      m.innerHTML = '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, 'Antes de começar', qtd(c.n, 'item', 'itens')) +
+        '<p style="margin-top:0">São itens de Certo ou Errado parecidos com os que você errou nas últimas semanas. Você terá <b>' + c.minutos + ' minutos</b>, contados a partir de Começar.</p>' +
+        '<p class="mut">Responda sozinho e sem consulta: é assim que a checagem mostra o que você já consegue fazer. Antes de cada item, diga quanta certeza tem.</p>' +
+        '<button class="btn pri" id="ckw-comecar">Começar</button></div>';
+      $('#ckw-comecar').onclick = function () { var b = this; ocupado(b, 'Abrindo…', function () { return call('comecarChecagemSemanal', { id: id }); }).then(function (x) { responderChecagemW(m, x); }); };
+      return;
+    }
+    m.innerHTML = '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, c.situacao === 'FALTOU' ? 'Falta registrada' : 'Fechada', '') +
+      '<p style="margin:0">' + (c.situacao === 'SEM_ITENS' ? 'Não há itens para você nesta checagem.' : c.situacao === 'FALTOU' ? 'O professor registrou que você não fez esta checagem.' : 'Esta checagem já foi encerrada.') + '</p></div>';
+  });
+}
+
+/** Um item por vez: certeza, depois Certo ou Errado; relógio no topo */
+function responderChecagemW(m, c) {
+  var resp = {}, i = 0, fim = Date.now() + c.restante * 1000, enviando = false;
+  c.itens.forEach(function (x) { resp[x.k] = { r: (c.marc[x.k] || {}).r || '', c: (c.marc[x.k] || {}).c || '' }; });
+  var salvar = function (x) {
+    call('responderChecagemSemanal', { id: c.id, k: x.k, r: resp[x.k].r, c: resp[x.k].c }).then(function (r) { if (r && r.fim) enviar(true); }).catch(function () { });
+  };
+  var desenhar = function () {
+    var x = c.itens[i], rr = resp[x.k], ultima = i === c.itens.length - 1;
+    m.innerHTML = '<div class="w-relogio" id="w-rel" role="timer" aria-live="off"><span>Checagem · item ' + (i + 1) + ' de ' + c.itens.length + '</span><b id="w-tempo">' + minSeg((fim - Date.now()) / 1000) + '</b></div>' +
+      '<div class="card"><div class="ck-nums" role="group" aria-label="Ir para o item">' + c.itens.map(function (y, k) {
+        var feita = resp[y.k].r;
+        return '<button class="btn peq' + (k === i ? ' pri' : '') + (feita ? ' ck-feita' : '') + '" data-ir-q="' + k + '" aria-label="Item ' + (k + 1) + (feita ? ', respondido' : '') + '">' + (k + 1) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="mut peq" style="margin:10px 0 0">Antes de marcar: quanta certeza você tem?</p>' +
+      '<div class="teste-cert" role="group" aria-label="Quanta certeza você tem?">' + Object.keys(CERTEZAS).map(function (k) {
+        return '<button class="btn peq' + (rr.c === k ? ' pri' : '') + '" aria-pressed="' + (rr.c === k) + '" data-c="' + k + '">' + CERTEZAS[k] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="teste-q"><div class="w-afirm">' + esc(x.texto) + '</div>' +
+      '<div class="w-ce" role="group" aria-label="Certo ou Errado" style="margin-top:12px">' + [['C', 'Certo'], ['E', 'Errado']].map(function (o) {
+        var on = rr.r === o[0];
+        return '<button class="btn' + (on ? ' pri' : '') + '" aria-pressed="' + on + '" data-r="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div>' + (rr.r ? '<p class="mut peq" style="margin:8px 0 0">Para deixar em branco, toque de novo no que marcou.</p>' : '') + '</div>' +
+      '<div class="ck-pe">' + (i ? '<button class="btn" id="ck-ant" style="flex:none">Anterior</button>' : '<span></span>') +
+      (ultima ? '<button class="btn pri" id="ck-enviar" style="flex:none">Enviar a checagem</button>' : '<button class="btn pri" id="ck-prox" style="flex:none">Próximo</button>') + '</div></div>';
+    $$('[data-c]', m).forEach(function (b) { b.onclick = function () { var k = b.getAttribute('data-c'); rr.c = rr.c === k ? '' : k; salvar(x); desenhar(); }; });
+    $$('[data-r]', m).forEach(function (b) { b.onclick = function () { var v = b.getAttribute('data-r'); rr.r = rr.r === v ? '' : v; salvar(x); desenhar(); }; });
+    $$('[data-ir-q]', m).forEach(function (b) { b.onclick = function () { i = +b.getAttribute('data-ir-q'); desenhar(); }; });
+    if ($('#ck-ant', m)) $('#ck-ant', m).onclick = function () { i--; desenhar(); };
+    if ($('#ck-prox', m)) $('#ck-prox', m).onclick = function () { i++; desenhar(); };
+    if ($('#ck-enviar', m)) $('#ck-enviar', m).onclick = function () {
+      var brancos = c.itens.filter(function (y) { return !resp[y.k].r; }).length;
+      confirmar((brancos ? qtd(brancos, 'item ficou', 'itens ficaram') + ' em branco. ' : '') + 'Depois de enviar, não dá para mudar. Enviar a checagem?', 'Enviar').then(function () { enviar(false); });
+    };
+  };
+  var enviar = function (porTempo) {
+    if (enviando) return; enviando = true; pararRelogioW();
+    carregando(m, 'Enviando…');
+    Promise.all(c.itens.map(function (x) { return call('responderChecagemSemanal', { id: c.id, k: x.k, r: resp[x.k].r, c: resp[x.k].c }).catch(function () { }); }))
+      .then(function () { return call('enviarChecagemSemanal', { id: c.id }); })
+      .then(function () { return call('minhaChecagemSemanal', { id: c.id }); })
+      .then(function (c2) { toast(porTempo ? 'O tempo acabou: suas respostas foram enviadas.' : 'Checagem enviada.'); resultadoChecagemW(m, c2); })
+      .catch(function (e) { enviando = false; m.innerHTML = caixaErro(e); });
+  };
+  desenhar();
+  W_RELOGIO = setInterval(function () {
+    var el = $('#w-tempo');
+    if (!el) return pararRelogioW();
+    var rest = (fim - Date.now()) / 1000;
+    el.textContent = minSeg(rest);
+    $('#w-rel').classList.toggle('fim', rest <= 60);
+    if (rest <= 0) enviar(true);
+  }, 1000);
+}
+
+function resultadoChecagemW(m, c) {
+  var itens = c.itens || [];
+  m.innerHTML = '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, 'Você acertou', (c.certas || 0) + ' de ' + itens.length) +
+    '<p style="margin-top:0">Errar aqui também é informação: o comentário de cada item mostra onde está o tropeço. O que faltava das avaliações das últimas semanas já está na correção de cada uma.</p>' +
+    '<div class="cx-lista">' + itens.map(function (x, i) {
+      var t = !x.r ? '<span class="tag st">Em branco</span>' : x.ok ? '<span class="tag st verde">Acertou</span>' : '<span class="tag st ambar">Errou</span>';
+      return '<div class="cx-item' + (x.ok ? ' feita' : '') + '"><div class="cx-num">' + (i < 9 ? '0' : '') + (i + 1) + '</div><div><div class="w-afirm">' + esc(x.texto) + '</div>' +
+        '<div class="cx-cab" style="margin-top:6px">' + t + '<span class="mut peq">Gabarito: <b>' + GAB_W[x.gabarito] + '</b>' + (x.r ? ' · você marcou ' + GAB_W[x.r] : '') + '</span>' +
+        (x.tema ? '<span class="cx-mat">' + esc(x.tema) + '</span>' : '') + '</div>' +
+        (x.comentario ? '<p class="peq" style="margin:8px 0 0">' + esc(x.comentario) + '</p>' : '') + '</div></div>';
+    }).join('') + '</div></div>';
+}
+
+/** Depois do envio: uma pergunta rápida sobre um item errado (antes da correção) */
+function rapidaSemanalAluno(m, s) {
+  return call('minhaRapidaSemanal', { id: s.id }).then(function (x) {
+    if (!x.pendente) return correcaoSemanalAluno(m, s);
+    var guardar = function (op, obs, b) {
+      var p = call('responderRapidaSemanal', { id: s.id, op: op, obs: obs || '' });
+      (b ? ocupado(b, 'Guardando…', function () { return p; }) : p).then(function () { toast('Obrigado!'); ir('semanal', { id: s.id }, 'voltar'); });
+    };
+    m.innerHTML = '<div class="card cx">' + faixaCx(s.disciplina + ' · ' + s.titulo, 'Uma pergunta rápida', 'item ' + x.n) +
+      '<p style="margin-top:0">No item <b>' + x.n + '</b> você julgou <b>' + GAB_W[x.marcada] + '</b>:</p><div class="w-afirm" style="margin-bottom:10px">' + esc(x.texto) + '</div>' +
+      '<h3 class="rp-perg">O que mais se parece com o que você pensou?</h3>' +
+      '<div class="teste-alts rp-ops">' + x.opcoes.map(function (o) { return '<button class="btn" data-op="' + esc(o.id) + '">' + esc(o.texto) + '</button>'; }).join('') + '</div>' +
+      '<div id="rp-outro" hidden><label class="campo"><span>Quer contar? (opcional)</span><textarea id="rp-obs" rows="2" maxlength="300"></textarea></label>' +
+      '<button class="btn pri" id="rp-seguir" style="flex:none">Continuar</button></div>' +
+      '<div class="rp-pe"><span class="mut peq">Não há resposta certa: escolha o que mais lembra o seu raciocínio.</span>' +
+      '<button class="btn peq" id="rp-pular" style="flex:none">Pular</button></div></div>';
+    $$('[data-op]', m).forEach(function (b) {
+      b.onclick = function () {
+        var op = b.getAttribute('data-op');
+        if (op === 'OUTRO') { $('#rp-outro', m).hidden = false; $$('[data-op]', m).forEach(function (y) { y.classList.toggle('pri', y === b); }); $('#rp-obs', m).focus(); return; }
+        guardar(op, '', b);
+      };
+    });
+    $('#rp-seguir', m).onclick = function () { guardar('OUTRO', $('#rp-obs', m).value, this); };
+    $('#rp-pular', m).onclick = function () { guardar('PULOU', '', this); };
   });
 }
 </script>
