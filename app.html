@@ -7656,7 +7656,7 @@ VIEWS.checagem = function (m, p) {
       return;
     }
     var regras = '<ul class="ck-regras"><li><b>' + nq + '</b>, uma por tela, a mesma ideia dos seus erros em outro contexto.</li>' +
-      '<li><b>' + c.minutos + ' minutos</b>, contados a partir de Começar. Se o tempo acabar, vale o que você marcou.</li>' +
+      '<li><b>' + c.minutos + ' minutos</b>, contados a partir de Começar. Faça quantas conseguir: não precisa terminar todas. Se o tempo acabar, vale o que você marcou.</li>' +
       '<li><b>Sem consulta.</b> Use papel para as contas.</li>' +
       '<li>Antes de cada questão, diga quanta certeza você tem. Questão em branco conta como não resolvida.</li>' +
       '<li>As respostas certas aparecem no fim.</li></ul>';
@@ -7789,11 +7789,12 @@ VIEWS.piloto = function (m, p) {
       // checagem: uma para cada dia do simulado, aberta pelo professor em sala no dia combinado
       h += '<div class="card"><h2>Checagem em sala</h2>' +
         '<p class="mut peq" style="margin-top:0">Uma para cada dia do simulado, aberta pelo professor em sala no dia combinado, pelo celular e sem consulta. ' +
-        'Cada aluno recebe a própria lista com as gêmeas das questões que errou naquele dia, em ordem misturada.' +
+        'Cada aluno recebe a própria lista com as gêmeas das questões que errou naquele dia, em ordem misturada, e faz quantas conseguir no tempo. O MIRA anota quanto tempo cada um levou.' +
         (prof ? ' Abra quando a turma estiver pronta e encerre quando o tempo acabar.' : ' Quando o aluno envia, a próxima rodada daquele dia é liberada; ao encerrar, a de todos.') + '</p>' +
         d.simulados.map(function (s) {
           var ch = s.checagem || {};
-          var lim = ch.abertaEm ? (prof ? '' : ch.maxGemeas + ' gêmeas por aluno, ') + ch.minutos + ' minutos' : (prof ? '' : cfg.maxGemeas + ' gêmeas por aluno, ') + cfg.minutos + ' minutos';
+          var mx = ch.abertaEm ? Number(ch.maxGemeas) || 0 : cfg.maxGemeas;
+          var lim = (prof ? '' : (mx ? 'até ' + mx + ' gêmeas por aluno, ' : 'todas as gêmeas, ')) + (ch.abertaEm ? ch.minutos : cfg.minutos) + ' minutos';
           return '<div class="linha" style="align-items:center;margin-top:10px"><b style="flex:none;min-width:64px">' + esc(nomeDia(s)) + '</b>' +
             '<span style="flex:none">' + tag({ ABERTA: ['Aberta', 'azul'], ENCERRADA: ['Encerrada', 'verde'], '': ['Ainda não aberta', ''] }, ch.status || '') + '</span>' +
             '<span class="mut peq">' + (ch.abertaEm ? 'Aberta em ' + esc(dataHoraBr(ch.abertaEm)) + (ch.encerradaEm ? ' · encerrada em ' + esc(dataHoraBr(ch.encerradaEm)) : '') + ' · ' : '') + esc(lim) + '</span>' +
@@ -7809,7 +7810,7 @@ VIEWS.piloto = function (m, p) {
           return '<tr><td>' + esc(a.nome) + '</td><td>' + esc(a.turma) + '</td>' + a.dias.map(function (y, j) {
             var sit = y.situacao;
             return '<td>' + tag(SIT_CK_ADM, sit) +
-              (sit === 'FEITA' || sit === 'FAZENDO' ? ' <span class="mut peq">' + y.respondidas + ' de ' + y.n + '</span>' : '') +
+              (sit === 'FEITA' || sit === 'FAZENDO' ? ' <span class="mut peq">' + y.respondidas + ' de ' + y.n + (y.segundos !== null && y.segundos !== undefined ? ' em ' + Math.max(1, Math.round(y.segundos / 60)) + ' min' : '') + '</span>' : '') +
               (y.falta ? ' <span class="mut peq">' + esc(MOTIVOS_FALTA[y.falta.motivo] || '') + (y.falta.obs ? ': ' + esc(y.falta.obs) : '') + '</span>' : '') +
               (sit === 'FALTOU' ? ' <button class="btn peq" data-tirar="' + i + '|' + j + '">Apagar falta</button>'
                 : ['NAO_COMECOU', 'FECHADA', 'NAO_FEZ'].indexOf(sit) >= 0 ? ' <button class="btn peq" data-falta="' + i + '|' + j + '">Registrar falta</button>' : '') + '</td>';
@@ -7829,6 +7830,8 @@ VIEWS.piloto = function (m, p) {
         '<ul class="peq" style="margin:12px 0 0;padding-left:18px">' +
         '<li>Fora do ciclo (0 ou 1 erro): ' + (md.fora || 0) + ' · sem gêmeas aprovadas: ' + (md.semItens || 0) + '</li>' +
         '<li>Checagens feitas: ' + (md.checagens || 0) + ' · falta registrada: ' + (md.faltaram || 0) + ' · não fizeram até o encerramento: ' + (md.naoFizeram || 0) + (md.fazendo ? ' · fazendo agora: ' + md.fazendo : '') + '</li>' +
+        (md.checagens ? '<li>Em média, cada aluno respondeu ' + num(md.respondidas / md.checagens) + ' das ' + num(md.gemeasNaLista / md.checagens) + ' gêmeas da lista' +
+          (md.comTempo ? ', em ' + num(md.segundos / md.comTempo / 60) + ' minutos' : '') + '.</li>' : '') +
         '<li>Metade estudada primeiro: ' + pct((md.acertos || {})[1], (md.itens || {})[1]) + ' de acerto em ' + ((md.itens || {})[1] || 0) + ' gêmeas (' + ((md.brancos || {})[1] || 0) + ' em branco)</li>' +
         '<li>Próxima rodada: ' + pct((md.acertos || {})[2], (md.itens || {})[2]) + ' de acerto em ' + ((md.itens || {})[2] || 0) + ' gêmeas (' + ((md.brancos || {})[2] || 0) + ' em branco)</li></ul>' +
         '<div style="margin-top:12px"><button class="btn" id="pl-dados" style="flex:none">Baixar os dados da checagem (sem nomes)</button></div></div>';
@@ -7844,8 +7847,8 @@ VIEWS.piloto = function (m, p) {
     }
     // regras gerais (só a coordenação)
     if (!prof) h += '<div class="card"><h2>Regras do piloto</h2><p class="mut peq" style="margin-top:0">Valem para as checagens que ainda vão abrir (cada checagem guarda as regras do dia em que abriu). ' +
-      'O limite de gêmeas sai da checagem cronometrada antes do S1 e não muda no meio do ano.</p>' +
-      '<div class="linha"><label class="campo"><span>Gêmeas por aluno (no máximo)</span><input type="number" id="pl-max" min="1" max="30" value="' + cfg.maxGemeas + '"></label>' +
+      'Com 0, o aluno recebe todas as gêmeas e faz quantas conseguir no tempo. Não mude as regras no meio do ano.</p>' +
+      '<div class="linha"><label class="campo"><span>Gêmeas por aluno (0 = todas)</span><input type="number" id="pl-max" min="0" max="60" value="' + cfg.maxGemeas + '"></label>' +
       '<label class="campo"><span>Tempo de cada checagem (minutos)</span><input type="number" id="pl-min" min="5" max="120" value="' + cfg.minutos + '"></label></div>' +
       '<label class="origem-op" style="margin:4px 0 12px"><input type="checkbox" id="pl-teste"' + (cfg.testeDepois ? ' checked' : '') + '> ' +
       'Depois da checagem, abrir o teste final em casa com as gêmeas que não entraram nela</label>' +
