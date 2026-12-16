@@ -655,6 +655,11 @@
   .def { border: 1px solid var(--n-200); border-left: 3px solid var(--erro); padding: 12px 16px; background: #fff;
     border-radius: 0 var(--r-ctl) var(--r-ctl) 0; margin-bottom: 10px; }
   .def h3 { font-size: 15px; margin-bottom: 4px; }
+  /* Mapa da turma: temas do edital com "Retomei este tema" */
+  .ret-tema { padding: 6px 0 10px; border-bottom: 1px solid var(--n-100); }
+  .ret-tema:last-child { border-bottom: 0; }
+  .ret-tema .btn { margin-top: 4px; }
+  .ret-linha { margin: 3px 0; }
   .plano { white-space: normal; line-height: 1.6; }
   .plano h4 { margin: 14px 0 4px; color: var(--n-900); font-size: 15px; font-weight: 600; }
   .plano ul { margin: 4px 0; padding-left: 20px; }
@@ -798,6 +803,14 @@
   .ciclo-num.sobe { color: var(--ok); }
   .ciclo-num.cai { color: var(--alerta); }
   .ciclo-lista p { margin: 2px 0 0; font-size: 14px; color: var(--n-500); line-height: 1.45; }
+  /* Ficha de conferência antes do De acordo */
+  .ficha-conf { margin: 0 0 12px; }
+  .ficha-conf ul { margin: 4px 0 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+  /* Mapa da turma: erros que se repetem */
+  .rep-lista { list-style: none; margin: 0; padding: 0; }
+  .rep-lista li { padding: 8px 0; cursor: pointer; }
+  .rep-lista li + li { border-top: 1px solid var(--n-100); }
+  .rep-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
   /* temas do último simulado (professor e coordenação) */
   .temas-ult > summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
   .temas-ult > summary::-webkit-details-marker { display: none; }
@@ -2293,6 +2306,7 @@ VIEWS.painelProf = function (m) {
   carregando(m);
   return Promise.all([call('resultados'), call('listarQuestoes', {}), call('temasUltimoSimulado', {}).catch(function () { return {}; })]).then(function (r) {
     var rs = r[0], qs = r[1], temas = r[2] || {};
+    qs = qs.filter(function (q) { return !q.soLeitura; }); // as dos colegas (já aplicadas, só consulta) não contam aqui
     var por = {}; qs.forEach(function (q) { por[q.status] = (por[q.status] || 0) + 1; });
     var minhas = S.user.disciplinas ? csv(S.user.disciplinas).join(', ') : 'todas as disciplinas';
     var h = cabSaudacao('', 'Como suas turmas estão em ' + esc(minhas) + ' e o que fazer agora');
@@ -2620,7 +2634,8 @@ VIEWS.questoes = function (m, p) {
   var adm = S.user.perfil === 'ADM', aba = p.aba || '';
   var discs = disciplinasDe('ESPCEX');
   m.innerHTML = cabPag(adm ? 'Banco de questões' : 'Minhas questões',
-    adm ? 'Questões enviadas pelos professores, curadoria, análise do professor e aprovação' : 'Cadastre questões no padrão da banca. A curadoria analisa cada uma, você confere o relatório e a coordenação aprova.',
+    adm ? 'Questões enviadas pelos professores, curadoria, análise do professor e aprovação'
+      : 'Cadastre questões no padrão da banca. A curadoria analisa cada uma, você confere o relatório e a coordenação aprova. As dos colegas da sua matéria aparecem para consulta depois de entrar num simulado das suas turmas.',
     (adm ? '<button class="btn" id="exp">Exportar lote p/ curadoria</button><button class="btn" id="imp">Importar curadoria</button><button class="btn" id="fml">Fórmulas em LaTeX</button>' +
       '<button class="btn" id="impq">Importar questões</button><button class="btn" id="enviar-arq">Enviar arquivo de questões</button>' : '') +
     (adm || podeTemas() ? '<button class="btn" id="temas">Temas de redação</button>' : '') +
@@ -2646,7 +2661,7 @@ VIEWS.questoes = function (m, p) {
     alvo.innerHTML = '<details class="card temas-ult"' + (adm ? '' : ' open') + '><summary><h2>Temas do último simulado</h2>' +
       '<span class="mut peq">' + (adm ? 'todas as turmas' : 'suas turmas') + '</span></summary>' +
       '<p class="mut peq tm-dica">Escreva questões novas dos <b>temas mais errados</b>: os que ficaram abaixo de ' + CORTE_REAVALIAR + '% voltam no sorteio do próximo simulado, ' +
-      'para conferir se os alunos corrigiram o erro com as missões.</p>' + painelTemas(dados, minhasD, { botao: true }) + '</details>';
+      'para ver se o erro volta a aparecer depois das missões.</p>' + painelTemas(dados, minhasD, { botao: true }) + '</details>';
     $$('.tm-nova', alvo).forEach(function (b) {
       b.onclick = function () { formQuestao({ disciplina: b.getAttribute('data-d'), conteudo: b.getAttribute('data-t') }); };
     });
@@ -2658,8 +2673,10 @@ VIEWS.questoes = function (m, p) {
       '<a href="#" id="ver-an">Ver agora</a></div>';
     $('#ver-an').onclick = function (e) { e.preventDefault(); $('#f-status').value = 'ANALISE_PROF'; VIEWS.questoes.recarregar(); };
   }).catch(function () {});
-  if (ler(chaveRascunhoQuestao())) $('#nova').textContent = 'Continuar rascunho';
-  $('#nova').onclick = function () { formQuestao(null); };
+  if ($('#nova')) {
+    if (ler(chaveRascunhoQuestao())) $('#nova').textContent = 'Continuar rascunho';
+    $('#nova').onclick = function () { formQuestao(null); };
+  }
   if ($('#temas')) $('#temas').onclick = function () { ir('temas'); };
   $('#kit').onclick = function () { ir('kit'); };
   if ($('#catalogo')) $('#catalogo').onclick = function () { ir('catalogo'); };
@@ -2718,7 +2735,8 @@ VIEWS.questoes = function (m, p) {
       '<span class="meta">' + esc(q.disciplina) + (q.conteudo ? ' · ' + esc(q.conteudo) : '') + (q.subtemaEdital ? ' › ' + esc(q.subtemaEdital) + (q.subtemaAuto ? ' (sugerido)' : '') : '') +
       (q.curadoria && q.curadoria.dificuldade ? ' · ' + esc(q.curadoria.dificuldade) : '') + (q.imagemId ? ' · com figura' : '') +
       (q.origem ? ' · ' + esc(rotuloOrigem(q.origem)) : '') + '</span>' +
-      '<span class="dir">' + (adm ? esc(q.autorNome) + ' · ' : '') + dataBr(q.atualizadoEm) + '</span></div>' +
+      (q.soLeitura ? tag(TAG_CONSULTA, 'SIM') : '') +
+      '<span class="dir">' + (adm || q.soLeitura ? esc(q.autorNome) + ' · ' : '') + dataBr(q.atualizadoEm) + '</span></div>' +
       '<div class="q-trecho">' + esc(semFiguras(perguntaDe(q.enunciado))) + '</div></div>';
   };
   var ligarCartoes = function (l, qs) {
@@ -3720,6 +3738,8 @@ function formTema(t, depois) {
   };
 }
 
+var TAG_CONSULTA = { SIM: ['Só consulta', ''] };
+
 function verQuestao(q, aoMudar) {
   var adm = S.user.perfil === 'ADM';
   var autor = S.user.id === q.autorId;
@@ -3834,6 +3854,7 @@ function verQuestao(q, aoMudar) {
       '<p class="peq" style="margin-top:0">Concorda com ' + (ad ? 'a adaptação, ' : '') + 'o gabarito, os diagnósticos, o código de cada erro, as missões e o kit de correção? Se sim, clique em <b>De acordo</b>' +
       (ad ? ' e a versão adaptada passa a valer' : '') + '. As missões e as questões do kit vão para os alunos que errarem esta questão. ' +
       'Uma questão do kit você pode editar ou pedir para refazer ali mesmo, sem segurar o resto. Se algo da questão precisa mudar, descreva abaixo: o pedido vai para a próxima curadoria.</p>' +
+      fichaConferencia(true) +
       '<label class="campo"><span>O que deve ser alterado (só se não estiver de acordo)</span>' +
       '<textarea id="p-com" rows="3" placeholder="Ex.: na alternativa D, o erro é de sinal (T.SINAL), não de unidade; manter o valor 20 °C."></textarea></label>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">' +
@@ -3852,6 +3873,8 @@ function verQuestao(q, aoMudar) {
       '<button class="btn perigo" id="v-dev">Devolver ao professor</button>' +
       '<button class="btn ok" id="v-apr" style="margin-left:auto">Aprovar para simulados</button></div></div>';
     if (cur) h += '<p class="mut peq" style="text-align:right;margin:6px 0 0">Ao editar, a coordenação mantém a curadoria e a situação da questão.</p>';
+  } else if (q.soLeitura) {
+    h += '<p class="mut peq" style="text-align:right;margin-top:12px">Questão de ' + esc(q.autorNome) + ', já aplicada num simulado das suas turmas. Só para consulta.</p>';
   } else if (q.emSimulado && q.status !== 'DEVOLVIDA') {
     h += '<p class="mut peq" style="text-align:right;margin-top:12px">Esta questão já está num simulado. Para mudar, peça à coordenação que a devolva a você.</p>';
   } else if (q.status !== 'APROVADA') {
@@ -3958,7 +3981,8 @@ VIEWS.kit = function (m, p) {
   var discs = adm || !S.user.disciplinas ? disciplinasDe('ESPCEX') : csv(S.user.disciplinas);
   m.innerHTML = cabPag('Kit de correção',
     'Para cada questão aprovada: uma questão para cada alternativa errada, que treina aquele erro, e uma <b>gêmea</b>, com a mesma ideia em outro contexto, para o teste final. ' +
-      (adm ? 'O MIRA escreve, o professor confere e você aprova.' : 'O MIRA escreve, você confere e a coordenação aprova. Você também pode escrever as suas.'),
+      (adm ? 'O MIRA escreve, o professor confere e você aprova.' : 'O MIRA escreve, você confere e a coordenação aprova. Você também pode escrever as suas. ' +
+        'O kit das questões dos colegas já aplicadas nas suas turmas aparece só para consulta.'),
     (adm ? '<button class="btn" id="kt-imp">Importar o kit</button><button class="btn pri" id="kt-exp">Copiar para o MIRA</button>' : '')) + abasBanco(aba) +
     '<div class="card nao-imprimir">' + campoBusca('kt-busca', p.busca, 'Palavras do comando da questão, o erro ou o código') + '<div class="linha">' +
     '<label class="campo" style="margin:0"><span>Disciplina</span><select id="kt-disc"><option value="">Todas</option>' +
@@ -3978,7 +4002,7 @@ VIEWS.kit = function (m, p) {
   var filtrar = function (ms) {
     var f = $('#kt-most').value;
     return ms.filter(function (x) {
-      if (f === 'acao') return x.itens.some(function (k) { return acaoDe.indexOf(k.status) >= 0; });
+      if (f === 'acao') return !x.soLeitura && x.itens.some(function (k) { return acaoDe.indexOf(k.status) >= 0; });
       if (f === 'ajuste') return x.itens.some(function (k) { return k.status === 'AJUSTE'; });
       if (f === 'faltam') return x.faltam > 0;
       if (f === 'completos') return x.aprovadas === x.vagas;
@@ -4011,7 +4035,8 @@ VIEWS.kit = function (m, p) {
       var vagas = x.erros.map(function (lt) { return { tipo: 'ERRO', l: lt }; }).concat([{ tipo: 'GEMEA', l: '' }]);
       return '<div class="card kit-mae" data-i="' + i + '"><div class="q-meta">' + (noSim ? '<b class="q-num">' + (noSim.n < 10 ? '0' : '') + noSim.n + '</b>' : usoDaQuestao(x.simulados)) +
         '<span class="meta">' + esc(x.disciplina) + (x.conteudo ? ' · ' + esc(x.conteudo) : '') +
-        (x.subtemaEdital ? ' › ' + esc(x.subtemaEdital) : '') + ' · ' + esc(x.id) + (adm ? ' · ' + esc(x.autorNome) : '') + '</span>' +
+        (x.subtemaEdital ? ' › ' + esc(x.subtemaEdital) : '') + ' · ' + esc(x.id) + (adm || x.soLeitura ? ' · ' + esc(x.autorNome) : '') + '</span>' +
+        (x.soLeitura ? tag(TAG_CONSULTA, 'SIM') : '') +
         '<span class="dir">' + x.aprovadas + ' de ' + x.vagas + ' aprovadas</span></div>' +
         '<div class="q-trecho">' + esc(semFiguras(x.trecho)) + '</div><div class="kit-vagas">' +
         vagas.map(function (v) {
@@ -4019,7 +4044,7 @@ VIEWS.kit = function (m, p) {
           var sub = v.tipo === 'GEMEA' ? 'Mesma ideia, outro contexto' : (x.conceitos[v.l] || '');
           return '<button class="kit-vaga' + (k ? '' : ' falta') + '" data-t="' + v.tipo + '" data-l="' + v.l + '"' + (k ? ' data-id="' + esc(k.id) + '"' : '') + '>' +
             '<b>' + rotuloVagaKit(v.tipo, v.l) + '</b><span class="kit-sub">' + esc(sub) + '</span>' +
-            (k ? tag(STATUS_Q, k.status) : '<span class="kit-falta">+ Escrever</span>') + '</button>';
+            (k ? tag(STATUS_Q, k.status) : '<span class="kit-falta">' + (x.soLeitura ? 'Ainda sem questão' : '+ Escrever') + '</span>') + '</button>';
         }).join('') + '</div></div>';
     };
     var ligarVagas = function (alvo, lista) {
@@ -4029,7 +4054,7 @@ VIEWS.kit = function (m, p) {
           b.onclick = function () {
             var id = b.getAttribute('data-id');
             if (id) verItemKit(id, carregar);
-            else formKit({ maeId: x.id, tipo: b.getAttribute('data-t'), alternativa: b.getAttribute('data-l') }, null, carregar);
+            else if (!x.soLeitura) formKit({ maeId: x.id, tipo: b.getAttribute('data-t'), alternativa: b.getAttribute('data-l') }, null, carregar);
           };
         });
       });
@@ -4146,6 +4171,26 @@ function kitNaQuestao(q, cur, md, recarregar) {
   }).catch(function () {});
 }
 
+/**
+ * Ficha de conferência antes do De acordo (parecer do piloto, 15/12/2026): o que olhar em cada questão.
+ * curadoria = true no relatório da curadoria (questão + kit); senão, numa questão do kit (tipo ERRO ou GEMEA).
+ */
+function fichaConferencia(curadoria, tipo) {
+  var itens = curadoria ? [
+    'O gabarito está certo e só uma alternativa é correta.',
+    'O enunciado (e o de cada questão do kit) diz todas as condições que a resolução usa: direção e sentido das forças, o que se despreza, o que fica constante.',
+    'Cada diagnóstico é uma hipótese plausível para quem marca aquela alternativa.',
+    'Cada missão diz uma ação concreta e como o aluno confere (nada de "Revise o tema").',
+    'A gêmea cobra a mesma ideia, com dificuldade parecida, em outro contexto.'
+  ] : [
+    'O gabarito está certo e só uma alternativa é correta.',
+    'O enunciado diz todas as condições que a resolução usa: direção e sentido das forças, o que se despreza, o que fica constante.',
+    tipo === 'GEMEA' ? 'Cobra a mesma ideia da original, com dificuldade parecida, sem dar para copiar a resolução dela.'
+      : 'A alternativa que repete o erro está entre as opções.',
+    'A resolução mostra o caminho passo a passo.'
+  ];
+  return '<div class="ficha-conf"><b class="peq">Antes do De acordo, confira:</b><ul>' + itens.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>';
+}
 /** Uma questão do kit: conferir (professor), aprovar ou pedir ajuste (coordenação), editar */
 function verItemKit(id, depois) {
   var adm = S.user.perfil === 'ADM';
@@ -4177,6 +4222,7 @@ function verItemKit(id, depois) {
       (!autorMae ? '<p class="mut peq" style="margin-top:0">Como coordenação, você pode registrar a análise no lugar do professor.</p>' : '') +
       '<p class="peq" style="margin-top:0">A questão ' + (k.tipo === 'GEMEA' ? 'tem a mesma ideia da original, em outro contexto' : 'treina o erro indicado') +
       ', o gabarito está certo e a resolução ajuda o aluno a estudar sozinho? Se sim, clique em <b>De acordo</b>. Se algo precisa mudar, descreva abaixo.</p>' +
+      fichaConferencia(false, k.tipo) +
       '<label class="campo"><span>O que deve ser alterado (só se não estiver de acordo)</span><textarea id="kv-com" rows="3"></textarea></label>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" id="kv-aj">Pedir alteração</button><button class="btn ok" id="kv-ok">De acordo</button></div></div>';
     if (adm) h += '<div class="card" style="margin-top:16px;background:var(--n-50)"><h3>Decisão da coordenação</h3>' +
@@ -4769,7 +4815,7 @@ function formSimulado(aoCriar) {
     '<div id="s-prova"></div>' +
     '<div id="s-tema"></div>' +
     '<label class="s-rep"><input type="checkbox" id="s-rep" checked> <span><b>Repetir os temas mais errados do último simulado</b> ' +
-    '(abaixo de ' + CORTE_REAVALIAR + '%): até 40% de cada disciplina, de preferência com questões novas. Serve para conferir se os alunos corrigiram o erro com as missões.</span></label>' +
+    '(abaixo de ' + CORTE_REAVALIAR + '%): até 40% de cada disciplina, de preferência com questões novas. Serve para ver se o erro volta a aparecer depois das missões.</span></label>' +
     '<div id="s-temas"></div>' +
     '<div id="s-manual"></div>' +
     '<label style="display:block;margin:10px 0"><input type="checkbox" id="s-red"> Permitir simulado reduzido (menos questões que o padrão)</label>' +
@@ -5294,14 +5340,16 @@ VIEWS.relatorio = function (m, p) {
         ? 'Seus professores estão conferindo as estratégias deste simulado. Elas aparecem aqui e no seu Painel assim que forem aprovadas.'
         : 'Nenhuma estratégia para este simulado.') : 'Nenhuma estratégia sugerida para este relatório.') + '</p>') + '</div>';
 
-    // deficiências
-    h += '<div class="grade-2"><div><h2 style="margin:6px 0 10px">Deficiências identificadas</h2>' +
-      (det.deficiencias.length ? det.deficiencias.slice(0, 10).map(function (x) {
+    // pontos de estudo: hipóteses a partir das alternativas marcadas (não são certeza)
+    h += '<div class="grade-2"><div><h2 style="margin:6px 0 4px">Pontos de estudo a verificar</h2>' +
+      (det.deficiencias.length ? '<p class="mut peq" style="margin:0 0 10px">' + (aluno
+        ? 'A alternativa que você marcou sugere um caminho de raciocínio. Confira se foi isso mesmo antes de estudar.'
+        : 'Hipóteses a partir das alternativas marcadas. Confira o rascunho ou converse antes de concluir.') + '</p>' +
+      det.deficiencias.slice(0, 10).map(function (x) {
         return '<div class="def"><h3>' + esc(x.conceito) + ' <span class="tag">' + esc(x.disciplina) + '</span> ' +
           '<span class="tag verm">' + x.ocorrencias + 'x</span></h3>' +
-          '<div class="peq"><b>Erro provável:</b> ' + esc(x.erro) + '</div>' +
-          (x.rodada2 ? '<div class="peq"><b>O que fazer:</b> chega na próxima rodada, depois da checagem em sala.</div>'
-            : '<div class="peq"><b>O que fazer:</b> ' + esc(x.recomendacao) + '</div>') +
+          '<div class="peq"><b>O que a alternativa marcada sugere:</b> ' + esc(x.erro) + '</div>' +
+          '<div class="peq"><b>O que fazer:</b> ' + esc(x.recomendacao) + '</div>' +
           '<div class="mut peq">Questões: ' + x.questoes.join(', ') + '</div></div>';
       }).join('') : '<div class="card vazio">Nenhuma alternativa errada foi marcada.' +
         (det.brancos ? ' Questões em branco não geram diagnóstico: veja as prioridades ao lado.' : '') + '</div>') + '</div>';
@@ -5414,7 +5462,8 @@ function cardComoFoiProfessor(d) {
   var sit = { errada: 'Errou', branco: 'Em branco', dupla: 'Rasurada', certa: 'Acertou' };
   return '<div class="card" id="rel-pesq"><h2>Como foi a prova</h2>' + rotinaTxt(d.aluno.rotina) +
     '<p class="mut peq" style="margin-top:0">O que o aluno disse sobre cada questão, em ' + dataBr(p.em) + '.' +
-    (conferir ? ' <b>Conferir</b> = ele disse que foi tempo, atenção ou pegadinha, mas o mesmo erro de conceito se repete: provavelmente é conteúdo.' : '') + '</p>' +
+    (conferir ? ' <b>Conferir</b> = ele disse que foi tempo, atenção ou pegadinha, e o mesmo erro de conceito se repete. Hipótese: o conceito pode ainda não estar firme. ' +
+      'O relato dele também pode valer: comece pelo que ele fez na questão e veja o rascunho antes de concluir.' : '') + '</p>' +
     resumoMotivos(p.itens) +
     '<div class="rolagem"><table class="tab"><tr><th>Nº</th><th>Disciplina / conteúdo</th><th>Situação</th><th>Motivo</th></tr>' +
     p.itens.map(function (x) {
@@ -5497,6 +5546,26 @@ function formComoFoi(d, depois) {
 }
 
 /** Mapa da turma: o que os alunos disseram sobre os erros (geral e por aluno) */
+/**
+ * Mapa da turma: quem repete o mesmo erro de conceito (neste simulado ou num anterior), do que mais repete ao que menos.
+ * A nota aparece só como referência: a ordem vem do erro que se repete.
+ */
+function cardErrosQueSeRepetem(d) {
+  var xs = d.alunos.filter(function (x) { return (x.repete || []).length; }).sort(function (a, b) {
+    return b.repete.length - a.repete.length || b.repeteVezes - a.repeteVezes || a.nome.localeCompare(b.nome, 'pt');
+  });
+  var h = '<div class="card"><h2>Erros que se repetem</h2>' +
+    '<p class="mut peq" style="margin-top:0">Quem errou o mesmo conceito em mais de uma questão, neste simulado ou num anterior. ' +
+    'Ordem: quem repete mais conceitos primeiro. A nota fica só como referência.</p>';
+  if (!xs.length) return h + '<p class="mut" style="margin:0">Nenhum aluno desta seleção repetiu um erro de conceito.</p></div>';
+  return h + '<ul class="rep-lista">' + xs.slice(0, 8).map(function (x) {
+    return '<li class="clic al" data-id="' + esc(x.resultadoId) + '"><div class="rep-cab"><b>' + esc(x.nome) + '</b>' +
+      '<span class="mut peq">' + String(x.nota).replace('.', ',') + '%</span></div>' +
+      '<div class="peq">' + x.repete.slice(0, 3).map(function (r) { return esc(r.conceito) + ' <span class="mut">(' + esc(r.disciplina) + ', ' + r.vezes + 'x)</span>'; }).join(' · ') +
+      (x.repete.length > 3 ? ' <span class="mut">e mais ' + (x.repete.length - 3) + '</span>' : '') + '</div></li>';
+  }).join('') + '</ul>' + (xs.length > 8 ? '<p class="mut peq">E mais ' + (xs.length - 8) + (xs.length - 8 === 1 ? ' aluno' : ' alunos') + ': veja nos Relatórios individuais.</p>' : '') +
+    '<p class="mut peq" style="margin-bottom:0">Toque no nome para abrir o relatório.</p></div>';
+}
 function blocoComoFoiTurma(d) {
   var p = d.pesquisa;
   if (!p) return '';
@@ -5504,8 +5573,11 @@ function blocoComoFoiTurma(d) {
   if (!p.respondentes) return h + '<p class="mut" style="margin:0">Nenhum aluno desta seleção respondeu a pesquisa ainda. Ela é opcional e fica aberta até o simulado ser encerrado.</p></div>';
   var motivos = Object.keys(p.porMotivo).sort(function (a, b) { return p.porMotivo[b] - p.porMotivo[a]; });
   var total = 0; motivos.forEach(function (k) { if (k !== 'CHUTE') total += p.porMotivo[k]; });
-  h += '<p class="mut peq" style="margin-top:0">' + p.respondentes + ' de ' + d.participantes + ' alunos contaram por que erraram cada questão.' +
-    (p.tempoTotal ? ' Das respostas "falta de tempo", ' + p.tempoNoFim + ' de ' + p.tempoTotal + ' estavam no último terço do caderno.' : '') + '</p>';
+  var nAl = p.respondentes === 1 ? 'desse aluno' : 'desses ' + p.respondentes + ' alunos';
+  h += '<p class="mut peq" style="margin-top:0">' + p.respondentes + ' de ' + d.participantes + (d.participantes === 1 ? ' aluno contou por que errou' : ' alunos contaram por que erraram') + ' cada questão. ' +
+    'Os percentuais são ' + (total === 1 ? 'da única resposta ' : 'das ' + total + ' respostas ') + nAl + ', não da turma inteira.' +
+    (p.tempoTotal ? ' Das ' + p.tempoTotal + ' respostas "falta de tempo", ' + p.tempoNoFim + ' ' + (p.tempoNoFim === 1 ? 'estava' : 'estavam') + ' no último terço do caderno: ' +
+      'uma pista para conversar, não uma confirmação (o aluno pode ter mudado a ordem de resolução).' : '') + '</p>';
   h += motivos.filter(function (k) { return k !== 'CHUTE'; }).map(function (k) {
     var pct = total ? Math.round(100 * p.porMotivo[k] / total) : 0;
     return barra(p.rotulos[k], pct, pct + '%', 'var(--marca-600)');
@@ -5791,6 +5863,120 @@ function cardPlanilhaAno(m) {
   };
 }
 
+// ---------------------------------------------------------------- mapa da turma: temas e "Retomei este tema"
+var TAG_RETOMADO = { SIM: ['Retomado', 'verde'], NAO: ['Não retomado', ''] };
+
+function linhaRetomada(r) {
+  return '<div class="peq ret-linha">' + tag(TAG_RETOMADO, 'SIM') + ' ' + esc(dataBr(r.data)) + (r.por ? ' · ' + esc(r.por) : '') +
+    (r.turma ? ' · ' + esc(r.turma) : '') + ': ' + esc(r.texto) +
+    (r.meu && !S.verComo ? ' <a href="#" class="mut" data-apagar-ret="' + esc(r.id) + '">apagar</a>' : '') + '</div>';
+}
+
+/** Acerto da turma em cada tema do edital, com o que já foi retomado em sala e o botão "Retomei este tema" */
+function cardTemasDoMapa(d) {
+  if (!d.temas || !d.temas.length) return '';
+  var discs = []; d.temas.forEach(function (t) { if (discs.indexOf(t.disciplina) < 0) discs.push(t.disciplina); });
+  var pode = d.podeRetomar && !S.verComo;
+  return '<div class="card"><h2>Temas do edital</h2><p class="mut peq" style="margin-top:0">Acerto da turma em cada tema, do mais errado ao mais acertado. ' +
+    (pode ? 'Depois de retomar um tema em sala (ou na tutoria), marque <b>Retomei este tema</b>. Todos os professores desta turma e disciplina veem o registro. ' : '') +
+    'Quando o tema voltar num simulado com questões novas, o mapa compara o acerto de antes e o de agora.</p>' +
+    discs.map(function (disc) {
+      var corpo = d.temas.map(function (t, i) {
+        if (t.disciplina !== disc) return '';
+        return '<div class="ret-tema">' + barra(t.tema, t.pct, t.acertos + '/' + t.total) +
+          t.retomadas.map(linhaRetomada).join('') +
+          (pode ? '<button class="btn peq" data-retomar="' + i + '">Retomei este tema</button>' : '') + '</div>';
+      }).join('');
+      if (discs.length === 1) return corpo;
+      var n = d.temas.filter(function (t) { return t.disciplina === disc; }), r = n.filter(function (t) { return t.retomadas.length; }).length;
+      return '<details style="margin-top:8px"><summary><b>' + esc(disc) + '</b> <span class="mut peq">· ' + n.length + (n.length === 1 ? ' tema' : ' temas') +
+        (r ? ' · ' + r + ' retomado' + (r === 1 ? '' : 's') : '') + '</span></summary>' + corpo + '</details>';
+    }).join('') + '</div>';
+}
+
+/** Temas que voltaram neste simulado com questões novas: acerto antes e agora, retomados ou não (sinal, não prova) */
+function cardTemasQueVoltaram(d) {
+  if (!d.voltaram || !d.voltaram.length) return '';
+  var media = function (xs) { return xs.length ? Math.round(10 * xs.reduce(function (s, x) { return s + x.diferenca; }, 0) / xs.length) / 10 : null; };
+  var ret = d.voltaram.filter(function (x) { return x.retomado; }), nao = d.voltaram.filter(function (x) { return !x.retomado; });
+  var sinal = function (v) { return (v > 0 ? '+' : '') + num(v); };
+  return '<div class="card"><h2>Temas que voltaram</h2><p class="mut peq" style="margin-top:0">Acerto da turma no simulado anterior que cobrou o tema e agora, só nas questões novas. ' +
+    'É um sinal para a conversa entre os professores, não uma prova: a prova muda, e as missões e a tutoria também contam.</p>' +
+    comparacaoPorFaixa(ret, nao, media, sinal) +
+    '<div class="rolagem"><table class="tab"><tr><th>Tema</th><th>Simulado anterior</th><th class="num">Antes</th><th class="num">Agora</th><th class="num">Diferença</th><th>Em sala</th></tr>' +
+    d.voltaram.map(function (x) {
+      return '<tr><td>' + esc(x.tema) + '<div class="mut peq">' + esc(x.disciplina) + ' · ' + x.questoesNovas + (x.questoesNovas === 1 ? ' questão nova' : ' questões novas') + '</div></td>' +
+        '<td class="peq">' + esc(x.anterior.codigo) + '</td><td class="num">' + num(x.antes) + '%</td>' +
+        '<td class="num" style="color:' + corPct(x.agora) + ';font-weight:700">' + num(x.agora) + '%</td><td class="num">' + sinal(x.diferenca) + '</td>' +
+        '<td>' + tag(TAG_RETOMADO, x.retomado ? 'SIM' : 'NAO') + (x.retomadas[0] ? '<div class="mut peq">' + esc(dataBr(x.retomadas[0].data)) + ': ' + esc(x.retomadas[0].texto) + '</div>' : '') + '</td></tr>';
+    }).join('') + '</table></div></div>';
+}
+
+/**
+ * Retomados x não retomados só entre temas que começaram com acerto parecido (abaixo de 40%, 40% a 60%, acima de 60%),
+ * porque o tema que foi muito mal tende a subir um pouco sozinho (protocolo, segunda análise)
+ */
+function comparacaoPorFaixa(ret, nao, media, sinal) {
+  if (!ret.length) return '';
+  var FAIXAS = [['abaixo de 40%', 0, 40], ['entre 40% e 60%', 40, 60], ['acima de 60%', 60, 101]];
+  var linhas = FAIXAS.map(function (f) {
+    var dentro = function (x) { return x.antes >= f[1] && x.antes < f[2]; };
+    var r = ret.filter(dentro), n = nao.filter(dentro);
+    if (!r.length || !n.length) return '';
+    return '<li>Começaram ' + f[0] + ': <b>retomados ' + sinal(media(r)) + '</b> pontos (' + r.length + (r.length === 1 ? ' tema' : ' temas') + '), ' +
+      'não retomados ' + sinal(media(n)) + ' (' + n.length + ')</li>';
+  }).filter(String);
+  return linhas.length ? '<ul class="peq" style="margin:0 0 10px;padding-left:18px">' + linhas.join('') + '</ul>'
+    : '<p class="peq" style="margin:0 0 10px">Os temas retomados começaram com acerto diferente dos outros. A comparação justa fica para quando houver temas parecidos nos dois grupos.</p>';
+}
+
+/** Janela "Retomei este tema": data e o que fez, em uma linha */
+function formRetomada(t, sel, depois) {
+  var hoje = new Date(), iso = hoje.getFullYear() + '-' + ('0' + (hoje.getMonth() + 1)).slice(-2) + '-' + ('0' + hoje.getDate()).slice(-2);
+  var md = modal(topoModal('Retomei este tema') + '<form id="fr">' +
+    '<p style="margin-top:0"><b>' + esc(t.tema) + '</b> <span class="mut peq">· ' + esc(t.disciplina) + ' · ' + (sel.turma ? 'turma ' + esc(sel.turma) : 'todas as suas turmas') + '</span></p>' +
+    '<label class="campo"><span>Quando</span><input type="date" id="fr-data" value="' + iso + '" required></label>' +
+    '<label class="campo"><span>O que você fez (uma linha) *</span><input type="text" id="fr-txt" maxlength="200" required placeholder="Ex.: resolvi 3 questões no quadro e discuti o erro mais marcado"></label>' +
+    '<p class="mut peq">Os outros professores desta turma e disciplina e a coordenação veem este registro.</p>' +
+    '<div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn fechar">Cancelar</button><button class="btn pri" id="fr-ok">Salvar</button></div></form>');
+  $('#fr', md.el).onsubmit = function (e) {
+    e.preventDefault();
+    ocupado($('#fr-ok', md.el), 'Salvando…', function () {
+      return call('retomarTema', { simuladoId: sel.simuladoId, turma: sel.turma, disciplina: t.disciplina, tema: t.tema,
+        data: $('#fr-data', md.el).value, texto: $('#fr-txt', md.el).value });
+    }).then(function () { md.fechar(); toast('Tema marcado como retomado.'); depois(); }).catch(function () {});
+  };
+}
+
+/** Planilha do mapa (CSV com ; e vírgula decimal, como a Planilha do ano), sem nomes de alunos */
+function baixarCsvMapa(d, rotulo) {
+  var cel = function (v) { return typeof v === 'number' ? String(v).replace('.', ',') : '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; };
+  var lin = function (xs) { return xs.map(cel).join(';'); };
+  var L = [lin(['Mapa da turma', d.simulado.codigo + ' · ' + d.simulado.titulo, rotulo]), lin(['Participantes', d.participantes]), lin(['Média geral (%)', d.media]), ''];
+  L.push(lin(['Disciplina', 'Acerto (%)', 'Acertos', 'Total']));
+  d.porDisciplina.forEach(function (x) { L.push(lin([x.disciplina, x.pct, x.acertos, x.total])); });
+  L.push('', lin(['Disciplina', 'Tema do edital', 'Acerto (%)', 'Acertos', 'Total', 'Questões', 'Retomado em sala']));
+  (d.temas || []).forEach(function (t) {
+    L.push(lin([t.disciplina, t.tema, t.pct, t.acertos, t.total, t.nQuestoes, t.retomadas.map(function (r) { return dataBr(r.data) + ' ' + r.por + ': ' + r.texto; }).join(' | ')]));
+  });
+  if ((d.voltaram || []).length) {
+    L.push('', lin(['Temas que voltaram', 'Tema do edital', 'Simulado anterior', 'Antes (%)', 'Agora (%)', 'Diferença', 'Questões novas', 'Retomado']));
+    d.voltaram.forEach(function (x) { L.push(lin([x.disciplina, x.tema, x.anterior.codigo, x.antes, x.agora, x.diferenca, x.questoesNovas, x.retomado ? 'sim' : 'não'])); });
+  }
+  L.push('', lin(['Nº', 'Disciplina', 'Conteúdo', 'Acerto (%)', 'Gabarito', 'Distribuição', 'Distrator mais marcado', 'Hipótese do erro']));
+  d.questoes.slice().sort(function (a, b) { return a.n - b.n; }).forEach(function (x) {
+    var dist = Object.keys(x.marcacoes).filter(function (k) { return x.marcacoes[k]; }).map(function (k) { return (k === 'branco' ? 'branco' : k) + ' ' + x.marcacoes[k]; }).join(' · ');
+    var dm = x.distratorMaisMarcado;
+    L.push(lin([x.n, x.disciplina, x.conteudo, x.pctAcerto, x.anulada ? 'Anulada' : x.correta, dist, dm ? dm.letra + ' (' + dm.vezes + 'x)' : '', dm && dm.diag ? dm.diag.erro : '']));
+  });
+  L.push('', lin(['Disciplina', 'Erro de conceito (hipótese)', 'Alunos', 'Ocorrências', 'Sugestão']));
+  d.deficiencias.forEach(function (x) { L.push(lin([x.disciplina, x.conceito, x.alunosAfetados, x.ocorrencias, x.recomendacao])); });
+  var url = URL.createObjectURL(new Blob(['\ufeff' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  var a = document.createElement('a'); a.href = url; a.download = 'Mapa da turma - ' + d.simulado.codigo + ' - ' + rotulo.replace(/[\\/:*?"<>|]/g, '') + '.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  toast('Planilha do mapa baixada. Abre no Google Planilhas em Arquivo › Importar.');
+}
+
 // ---------------------------------------------------------------- mapa da turma
 VIEWS.turmas = function (m, p) {
   var prof = S.user.perfil === 'PROFESSOR';
@@ -5819,7 +6005,8 @@ VIEWS.turmas = function (m, p) {
       if (!d.participantes) { alvo.innerHTML = '<div class="card vazio">Nenhum aluno desta seleção enviou o cartão ainda.</div>'; return; }
       var h = '<div class="card nao-imprimir"><div class="linha" style="align-items:center"><div style="flex:1;min-width:200px"><b>Relatórios para imprimir</b>' +
         '<div class="mut peq">Com a seleção acima' + ($('#t-disc').value ? ' (só ' + esc($('#t-disc').value) + ')' : '') + '. A avaliação da turma não tem nomes de alunos.</div></div>' +
-        '<button class="btn" id="imp-tur" style="flex:none">Avaliação da turma</button><button class="btn" id="imp-alu" style="flex:none">Relatórios individuais (' + d.participantes + ')</button></div>' +
+        '<button class="btn" id="imp-tur" style="flex:none">Avaliação da turma</button><button class="btn" id="imp-alu" style="flex:none">Relatórios individuais (' + d.participantes + ')</button>' +
+        '<button class="btn" id="baixar-mapa" style="flex:none">Baixar planilha do mapa</button></div>' +
         '<div class="linha" style="align-items:center;margin-top:10px"><div style="flex:1;min-width:200px"><b>Relatório anual</b><div class="mut peq">Todos os simulados de ' + anoSel() + ', com a curva do ano.</div></div>' +
         '<button class="btn" id="imp-ano-tur" style="flex:none">Anual da turma</button><button class="btn" id="imp-ano-alu" style="flex:none">Anuais individuais</button></div>' +
         (S.user.perfil === 'ADM' ? '<div class="linha" style="align-items:center;margin-top:10px"><div style="flex:1;min-width:200px"><b>Relatório anual para as famílias</b>' +
@@ -5830,9 +6017,7 @@ VIEWS.turmas = function (m, p) {
         '<div class="kpi"><small>Turma</small><b style="font-size:20px">' + esc(d.turma) + '</b></div></div>';
       h += '<div class="grade-2"><div class="card"><h2>Aproveitamento por disciplina</h2>' +
         d.porDisciplina.map(function (x) { return barra(x.disciplina, x.pct); }).join('') + '</div>' +
-        '<div class="card"><h2>Alunos que precisam de mais atenção</h2>' + d.alunos.slice(0, 8).map(function (x, i) {
-          return '<div class="clic al" data-id="' + x.resultadoId + '" style="cursor:pointer">' + barra(x.nome, x.nota) + '</div>';
-        }).join('') + '<p class="mut peq">Ordenados da menor para a maior nota. Toque para abrir o relatório.</p></div></div>';
+        cardErrosQueSeRepetem(d) + '</div>';
       h += blocoComoFoiTurma(d);
       if (d.analise && d.analise.itens.length) {
         var TIPOS = { FORTE: 'Ponto forte', RETOMAR: 'Retomar em sala', CONFERIR: 'Conferir', NOVAS: 'Questões novas sugeridas', OBS: 'Observação' };
@@ -5845,12 +6030,15 @@ VIEWS.turmas = function (m, p) {
             }).join('') + '</ul>' : '';
           }).join('') + '<p class="mut peq" style="margin-bottom:0">Importada em ' + esc(dataBr(d.analise.em)) + '. Feita só com os números da turma, sem nomes de alunos.</p></div>';
       }
-      h += '<h2 style="margin:10px 0">O que trabalhar em sala</h2>' +
+      h += cardTemasDoMapa(d) + cardTemasQueVoltaram(d);
+      h += '<h2 style="margin:10px 0 4px">O que trabalhar em sala</h2>' +
+        (d.deficiencias.length ? '<p class="mut peq" style="margin:0 0 10px">Hipóteses a partir das alternativas marcadas por ' + d.participantes + (d.participantes === 1 ? ' aluno' : ' alunos') +
+          '. Servem para escolher o que investigar em sala: confira com a turma antes de concluir.</p>' : '') +
         (d.deficiencias.length ? d.deficiencias.slice(0, 12).map(function (x) {
           var pct = Math.round(100 * x.alunosAfetados / d.participantes);
           return '<div class="def"><h3>' + esc(x.conceito) + ' <span class="tag">' + esc(x.disciplina) + '</span> ' +
-            '<span class="tag verm">' + x.alunosAfetados + ' aluno(s) · ' + pct + '% da turma</span></h3>' +
-            '<div class="peq"><b>Erro típico:</b> ' + esc(x.erro) + '</div><div class="peq"><b>Sugestão:</b> ' + esc(x.recomendacao) + '</div></div>';
+            '<span class="tag verm">' + x.alunosAfetados + ' de ' + d.participantes + ' alunos · ' + pct + '%</span></h3>' +
+            '<div class="peq"><b>Hipótese a conferir:</b> ' + esc(x.erro) + '</div><div class="peq"><b>Sugestão:</b> ' + esc(x.recomendacao) + '</div></div>';
         }).join('') : '<div class="card vazio">Nenhum erro mapeado.</div>');
       h += '<div class="card" style="margin-top:14px"><h2>Questões com menor índice de acerto</h2><div class="rolagem"><table class="tab">' +
         '<tr><th>Nº</th><th>Disciplina / conteúdo</th><th class="num">Acerto</th><th>Gab.</th><th>Distribuição</th><th>Distrator mais marcado</th></tr>' +
@@ -5887,6 +6075,22 @@ VIEWS.turmas = function (m, p) {
           });
         };
       }
+      $('#baixar-mapa', alvo).onclick = function () { baixarCsvMapa(d, rotulo); };
+      $$('[data-retomar]', alvo).forEach(function (b) {
+        b.onclick = function () {
+          var t = d.temas[Number(b.getAttribute('data-retomar'))];
+          formRetomada(t, sel, gerar);
+        };
+      });
+      $$('[data-apagar-ret]', alvo).forEach(function (b) {
+        b.onclick = function (e) {
+          e.preventDefault();
+          confirmar('Apagar este registro de tema retomado?', 'Apagar').then(function () {
+            call('retomarTema', { remover: b.getAttribute('data-apagar-ret') }).then(function () { toast('Registro apagado.'); gerar(); })
+              .catch(function (er) { toast(er.message || String(er), true); });
+          });
+        };
+      });
       $('#imp-alu', alvo).onclick = function () { verRelatorioImpresso('Relatórios individuais · ' + rotulo, { tipo: 'alunos', simuladoId: sel.simuladoId, turma: sel.turma, disciplina: sel.disciplina }); };
       $$('[data-pesq-al]', alvo).forEach(function (x) { x.onclick = function (e) { e.preventDefault(); ir('relatorio', { id: x.getAttribute('data-pesq-al') }); }; });
     }).catch(function (e) { alvo.innerHTML = caixaErro(e); });
@@ -6130,7 +6334,7 @@ function historicoMissoes(todas) {
     (itens.length === 1 ? ' cumprida' : ' cumpridas') + '</span></summary>' + h + '</ul></details>';
 }
 
-// ---------------------------------------------------------------- edital (o que o aluno já estudou e o que já domina)
+// ---------------------------------------------------------------- edital (o que o aluno já estudou e o selo Dominando)
 function chaveConteudo(disc, cont) { return disc + '::' + cont; }
 /**
  * Situação de cada tema do edital. rs = resultados do aluno (do mais novo para o mais antigo), cada um com temas
@@ -6482,11 +6686,12 @@ function cicloMissoes(rs, es) {
 function cardCiclo(itens) {
   if (!itens.length) return '';
   var funcionou = itens.some(function (c) { return c.feitas && c.depois > c.antes; });
-  return '<div class="card ciclo"><div class="ini-cab"><h2>' + icone('evolucao') + (funcionou ? 'Suas missões fizeram efeito' : 'Das missões ao simulado') + '</h2>' +
-    '<span class="mut peq">desde ' + esc(itens[0].simAnterior) + '</span></div><ul class="ciclo-lista">' + itens.map(function (c) {
+  return '<div class="card ciclo"><div class="ini-cab"><h2>' + icone('evolucao') + (funcionou ? 'Avanços desde o último simulado' : 'Das missões ao simulado') + '</h2>' +
+    '<span class="mut peq">desde ' + esc(itens[0].simAnterior) + '</span></div>' +
+    '<p class="mut peq" style="margin:0 0 8px">Cada simulado cobra temas diferentes: compare com cuidado.</p><ul class="ciclo-lista">' + itens.map(function (c) {
       var sobe = c.depois > c.antes, igual = c.depois === c.antes;
       var frase = c.feitas
-        ? 'Você cumpriu ' + c.feitas + ' de ' + c.total + (c.total === 1 ? ' missão' : ' missões') + (sobe ? ' e subiu.' : igual ? ' e manteve o resultado.' : '. Desta vez caiu; as novas missões focam no que faltou.')
+        ? 'Você cumpriu ' + c.feitas + ' de ' + c.total + (c.total === 1 ? ' missão' : ' missões') + (sobe ? '. O resultado subiu.' : igual ? '. O resultado ficou igual.' : '. Desta vez o resultado caiu; as novas missões focam no que faltou.')
         : (c.total === 1 ? 'A missão ficou' : 'As ' + c.total + ' missões ficaram') + ' sem cumprir.' + (sobe ? '' : ' Cumprir as próximas ajuda a subir.');
       return '<li><div class="ciclo-cab"><b>' + esc(c.disciplina) + '</b><span class="ciclo-num' + (sobe ? ' sobe' : igual ? '' : ' cai') + '">' + c.antes + '% → ' + c.depois + '%</span></div>' +
         '<p>' + frase + '</p></li>';
@@ -6541,7 +6746,7 @@ VIEWS.painelAluno = function (m) {
     }
     cardMis += '<button class="btn ini-ver" data-ir="missoes">Ver todas as missões</button></div>';
 
-    // edital: quanto já estudou e o que já domina
+    // edital: quanto já estudou e o selo Dominando
     var st = estadoEdital(rs), pct = st.temas ? Math.round(100 * st.estudados / st.temas) : 0;
     var cardEd = '<div class="card ini-card"><div class="ini-cab"><h2>' + icone('aprendizagem') + 'Edital ' + esc((conc('ESPCEX') || {}).nome || 'EsPCEx') + '</h2>' +
       '<span class="mut peq">' + pct + '% estudado</span></div>' +
@@ -6875,7 +7080,7 @@ function blocoTesteFinal(g, gi, primeiro, rotulo) {
       (t.em ? (t.faltam ? 'Abre antes, 2 dias depois que você terminar as questões de correção.' : '')
         : 'Abre 2 dias depois que você terminar as questões de correção.') + '</p></div>';
   }
-  html += tituloCx(resp === t.itens.length ? 'Teste final feito' : 'Prove que aprendeu', resp + ' de ' + t.itens.length, 'h3') +
+  html += tituloCx(resp === t.itens.length ? 'Teste final feito' : 'Resolva em outro contexto', resp + ' de ' + t.itens.length, 'h3') +
     '<p class="mut peq" style="margin-top:0">A mesma ideia das questões que você errou, em outro contexto. Resolva sem consulta (use papel para as contas) e toque na alternativa: o MIRA corrige na hora' +
     (resp ? '. Até agora, ' + certas + (certas === 1 ? ' certa' : ' certas') : '') +
     '. Cada uma vale +' + PONTOS_TESTE + ', +' + PONTOS_ACERTO_TESTE + ' se acertar e +' + PONTOS_CERTEZA + ' se você disser quanta certeza tem.</p>' +
@@ -7232,9 +7437,9 @@ var STATUS_W = { RASCUNHO: ['Rascunho', ''], ABERTA: ['Aberta', 'verde'], ENCERR
 var SIT_W = {
   NAO_COMECOU: ['Para fazer', 'ambar'], RESPONDENDO: ['Respondendo', 'ambar'], ENVIADA: ['Enviada', 'verde'], NAO_FEZ: ['Não fez', '']
 };
-var REGUA_W = { APRENDIDO: ['Aprendido', 'verde'], EM_PARTE: ['Em parte', 'ambar'], RETOMAR: ['Retomar', 'verm'], ANULADO: ['Anulado', ''] };
+var REGUA_W = { APRENDIDO: ['Foi bem', 'verde'], EM_PARTE: ['Em parte', 'ambar'], RETOMAR: ['Retomar', 'verm'], ANULADO: ['Anulado', ''] };
 var VEREDITO_W = {
-  SEGUIR: ['Pode seguir', 'A turma aprendeu os temas desta semana.'],
+  SEGUIR: ['Pode seguir', 'A turma foi bem em todos os temas desta semana (70% ou mais de acerto).'],
   SEGUIR_REFORCANDO: ['Pode seguir, reforçando', 'Nenhum tema ficou para retomar, mas algum ficou só em parte: vale uma revisão rápida.'],
   RETOMAR: ['Retome antes de seguir', 'Pelo menos um tema ficou abaixo da régua. Veja quais e retome antes do conteúdo novo.'],
   SEM_RESPOSTAS: ['Ainda sem respostas', 'O relatório aparece quando os alunos responderem.']
@@ -7380,7 +7585,7 @@ function relatorioSemanal(m, p) {
       '<div class="card"><p style="margin-top:0">' + esc(v[1]) + '</p>' +
       (r.resumo.fizeram ? '<div class="placar-w"><div><b>' + num(r.resumo.pct) + '%</b><small>de acerto</small></div><div><b>' + pontosTxt(r.resumo.mediaPontos) +
         '</b><small>pontos em média (PAS)</small></div><div><b>' + r.resumo.fizeram + '</b><small>responderam</small></div></div>' : '') +
-      '<p class="mut peq">Régua por tema: Aprendido com ' + r.regua.aprendido + '% ou mais de acerto na turma; Retomar abaixo de ' + r.regua.retomar + '%.' +
+      '<p class="mut peq">Régua por tema: Foi bem com ' + r.regua.aprendido + '% ou mais de acerto na turma; Retomar abaixo de ' + r.regua.retomar + '%.' +
       (a.status === 'ABERTA' ? ' A avaliação ainda está aberta: os números mudam até encerrar.' : '') + '</p></div>' +
       '<div class="card"><h2>Por tema</h2>' + (r.temas.length ? r.temas.map(function (t) {
         return '<div class="w-tema">' + barra(t.tema, t.pct, num(t.pct) + '%') + '<div class="q-meta">' + tag(REGUA_W, t.situacao) +
