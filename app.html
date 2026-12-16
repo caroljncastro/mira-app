@@ -1831,7 +1831,7 @@ function iniciar() {
       '<div class="casca"><nav class="menu" id="menu" aria-label="Menu"></nav><div class="conteudo">' +
       '<header class="topo"><div class="marca"><img class="emblema" src="' + LOGO_SIMBOLO + '" alt="MIRA"></div>' +
       '<div class="busca" id="busca"><button class="busca-abrir" aria-label="Buscar">' + icone('busca') + '</button>' +
-      '<label class="busca-campo">' + icone('busca') + '<input type="search" id="busca-in" placeholder="' + esc(fazQuestoes() ? BUSCA_DICA[S.user.perfil] : 'Buscar aluno ou simulado…') + '" autocomplete="off" aria-label="Buscar"></label>' +
+      '<label class="busca-campo">' + icone('busca') + '<input type="search" id="busca-in" placeholder="' + esc(BUSCA_DICA[S.user.perfil]) + '" autocomplete="off" aria-label="Buscar"></label>' +
       '<div class="busca-res" id="busca-res" role="listbox"></div></div>' +
       '<div class="topo-acoes"><div class="sino" id="sino"><button aria-label="Notificações" aria-haspopup="true" aria-expanded="false">' + icone('notificacoes') + '</button>' +
       '<div class="sino-lista" role="menu"></div></div>' +
@@ -2109,16 +2109,9 @@ function ir(rota, params, modo) {
     .catch(function (e) { main.innerHTML = caixaErro(e); });
 }
 
-/** Professor de "Questões e tutoria" (ou sem tipo marcado, como antes) cadastra questões; o só de "Sala de aula" só consulta as já aplicadas */
-function fazQuestoes() {
-  return S.user.perfil !== 'PROFESSOR' || csv(S.user.funcoes || 'QUESTOES').indexOf('QUESTOES') >= 0;
-}
-
 /** Menu do perfil; o aluno com avaliação semanal (2º ano) ganha "Semana" logo depois do Início */
 function menuDoUsuario() {
   var menu = MENUS[S.user.perfil];
-  // professor só de sala: consulta as questões e o kit dos simulados já aplicados nas turmas dele
-  if (!fazQuestoes()) menu = menu.map(function (x) { return x[0] === 'questoes' ? ['questoes', 'Questões dos simulados'] : x; });
   if (S.user.perfil === 'ALUNO' && S.user.semanal) menu = [menu[0], ['semanal', 'Semana']].concat(menu.slice(1));
   return menu;
 }
@@ -2301,10 +2294,9 @@ VIEWS.painel = function (m) {
 /** Início do professor: o último simulado na matéria dele, o próximo passo, as questões dele e os temas mais errados */
 VIEWS.painelProf = function (m) {
   carregando(m);
-  var fq = fazQuestoes(); // professor só de sala de aula: sem Minhas questões
-  return Promise.all([call('resultados'), fq ? call('listarQuestoes', {}) : [], call('temasUltimoSimulado', {}).catch(function () { return {}; })]).then(function (r) {
+  return Promise.all([call('resultados'), call('listarQuestoes', {}), call('temasUltimoSimulado', {}).catch(function () { return {}; })]).then(function (r) {
     var rs = r[0], qs = r[1], temas = r[2] || {};
-    qs = qs.filter(function (q) { return !q.soLeitura; }); // as de outros professores (já aplicadas) não contam aqui
+    qs = qs.filter(function (q) { return !q.soLeitura; }); // as dos colegas (já aplicadas, só consulta) não contam aqui
     var por = {}; qs.forEach(function (q) { por[q.status] = (por[q.status] || 0) + 1; });
     var minhas = S.user.disciplinas ? csv(S.user.disciplinas).join(', ') : 'todas as disciplinas';
     var h = cabSaudacao('', 'Como suas turmas estão em ' + esc(minhas) + ' e o que fazer agora');
@@ -2317,7 +2309,7 @@ VIEWS.painelProf = function (m) {
       h += notaDestaque(tot ? Math.round(1000 * ac / tot) / 10 : 0, 'acerto médio', [
         ['relatorio', String(us.length), us.length === 1 ? 'cartão na sua matéria' : 'cartões na sua matéria'],
         ['foco', aptos + ' de ' + us.length, 'na mediana da sua matéria'],
-        fq ? ['biblioteca', String(por.APROVADA || 0), 'questões suas aprovadas'] : ['turmas', S.user.turmas ? csv(S.user.turmas).join(', ') : 'Todas', 'suas turmas']
+        ['biblioteca', String(por.APROVADA || 0), 'questões suas aprovadas']
       ], '<button class="btn verde peq" id="pp-res">Ver resultados</button>', 'Último simulado: ' + rs[0].simulado);
     } else {
       h += destaqueVazio('Ainda sem cartões corrigidos', 'Quando os alunos enviarem o cartão, o desempenho na sua matéria aparece aqui.', '');
@@ -2329,11 +2321,7 @@ VIEWS.painelProf = function (m) {
       (temas[disc].temas || []).forEach(function (t) { if (t.pct < 60) piores.push({ disciplina: disc, tema: t.tema, pct: t.pct }); });
     });
     piores.sort(function (a, b) { return a.pct - b.pct; });
-    if (!fq) h += piores.length ? caixaProximo('foco', 'Seu próximo passo: retomar ' + piores[0].tema + ' em sala',
-      'Foi o tema mais errado no último simulado (' + num(piores[0].pct) + '% de acerto). No mapa você vê o que a turma marcou e por quê. Depois da aula, marque "Retomei este tema".',
-      '<button class="btn pri" data-ir="turmas">Abrir o mapa da turma</button>')
-      : caixaProximo('conquista', 'Tudo em dia', 'Nenhum tema abaixo de 60% no último simulado.', '<button class="btn pri" data-ir="turmas">Abrir o mapa da turma</button>');
-    else if (por.ANALISE_PROF) h += caixaProximo('relatorio', 'Seu próximo passo: conferir ' + por.ANALISE_PROF + (por.ANALISE_PROF === 1 ? ' relatório de curadoria' : ' relatórios de curadoria'),
+    if (por.ANALISE_PROF) h += caixaProximo('relatorio', 'Seu próximo passo: conferir ' + por.ANALISE_PROF + (por.ANALISE_PROF === 1 ? ' relatório de curadoria' : ' relatórios de curadoria'),
       'A curadoria terminou: dê o De acordo ou peça alteração.', '<button class="btn pri" id="pp-analise">Conferir agora</button>');
     else if (piores.length) h += caixaProximo('foco', 'Seu próximo passo: questões de ' + piores[0].tema,
       'Foi o tema mais errado no último simulado (' + num(piores[0].pct) + '% de acerto). Escreva questões novas: ele volta no próximo simulado.',
@@ -2341,9 +2329,7 @@ VIEWS.painelProf = function (m) {
     else h += caixaProximo('conquista', 'Tudo em dia', 'Nenhuma questão esperando a sua análise.', '<button class="btn pri" data-ir="questoes">Abrir minhas questões</button>');
 
     // cartões com ícone, como no Início do aluno
-    var cardQ = !fq ? '<div class="card ini-card"><div class="ini-cab"><h2>' + icone('avaliacao') + 'Simulados</h2></div>' +
-      '<p class="mut peq ini-txt">Caderno e gabarito comentado dos simulados das suas turmas, para imprimir ou salvar em PDF. As questões e o kit de correção ficam em Questões dos simulados.</p>' +
-      '<button class="btn" data-ir="simulados">Abrir os simulados</button></div>' : '<div class="card ini-card"><div class="ini-cab"><h2>' + icone('biblioteca') + 'Minhas questões</h2><span class="mut peq">' + qs.length + ' no total</span></div>' +
+    var cardQ = '<div class="card ini-card"><div class="ini-cab"><h2>' + icone('biblioteca') + 'Minhas questões</h2><span class="mut peq">' + qs.length + ' no total</span></div>' +
       '<div class="ini-nums"><div><b>' + (por.APROVADA || 0) + '</b><span>aprovadas</span></div>' +
       '<div><b>' + (por.ANALISE_PROF || 0) + '</b><span>para você analisar</span></div>' +
       '<div><b>' + ((por.PENDENTE || 0) + (por.AJUSTE || 0) + (por.VALIDADA || 0)) + '</b><span>em andamento</span></div></div>' +
@@ -2427,13 +2413,13 @@ VIEWS.usuarios = function (m) {
     var l = $('#lista');
     if (!us.length) { l.innerHTML = '<div class="card vazio">Nenhum usuário.</div>'; return; }
     var cols = perf === 'ALUNO' ? '<th>Nome</th><th>Matrícula</th><th>Turma</th><th>Responsável</th><th>LGPD</th>'
-      : perf === 'PROFESSOR' ? '<th>Nome</th><th>Tipo</th><th>E-mail</th><th>Disciplinas</th><th>Turmas</th>' : '<th>Nome</th><th>E-mail</th>';
+      : perf === 'PROFESSOR' ? '<th>Nome</th><th>E-mail</th><th>Disciplinas</th><th>Turmas</th>' : '<th>Nome</th><th>E-mail</th>';
     l.innerHTML = '<div class="card rolagem"><p class="mut peq" style="margin-top:0">' + us.length + ' usuário(s)</p><table class="tab"><tr>' + cols + '<th></th></tr>' +
       us.map(function (u) {
         var inativo = u.ativo !== 'SIM' ? ' <span class="tag">inativo</span>' : '';
         var c = perf === 'ALUNO' ? '<td>' + esc(u.nome) + inativo + '</td><td>' + esc(u.matricula) + '</td><td>' + esc(u.turma) + '</td><td class="peq">' + esc(u.responsavelNome) + '<div class="mut">' + esc(u.responsavelEmail) + '</div></td>' +
           '<td>' + (u.consentimento === 'SIM' ? '<span class="tag verde">ok</span>' : '<span class="tag ambar">pendente</span>') + '</td>'
-          : perf === 'PROFESSOR' ? '<td>' + esc(u.nome) + inativo + '</td><td class="peq">' + csv(u.funcoes || 'QUESTOES').map(function (f) { return f === 'SALA' ? 'Sala de aula' : 'Questões e tutoria'; }).join(' e ') + '</td><td class="peq">' + esc(u.email) + '</td><td class="peq">' + esc(u.disciplinas || 'Todas') + '</td><td class="peq">' + esc(u.turmas || '—') + '</td>'
+          : perf === 'PROFESSOR' ? '<td>' + esc(u.nome) + inativo + '</td><td class="peq">' + esc(u.email) + '</td><td class="peq">' + esc(u.disciplinas || 'Todas') + '</td><td class="peq">' + esc(u.turmas || '—') + '</td>'
             : '<td>' + esc(u.nome) + inativo + '</td><td class="peq">' + esc(u.email) + '</td>';
         return '<tr class="clic" data-id="' + u.id + '">' + c + '<td class="mut peq">editar</td></tr>';
       }).join('') + '</table></div>';
@@ -2475,11 +2461,7 @@ function formUsuario(u, aoSalvar) {
     '<label class="campo"><span>E-mail do responsável</span><input type="email" id="u-re" value="' + esc(u.responsavelEmail) + '"></label></div>' +
     '<label style="display:flex;gap:8px;margin-bottom:12px" class="peq"><input type="checkbox" id="u-cons"' + (u.consentimento === 'SIM' ? ' checked' : '') + '>' +
     '<span>O responsável autorizou o tratamento dos dados de desempenho e o envio de relatórios por e-mail (LGPD).</span></label></div>' +
-    '<div class="grp-prof"><div class="campo"><span class="mut peq" style="font-weight:600">Tipo de professor</span><div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px">' +
-    [['QUESTOES', 'Questões e tutoria'], ['SALA', 'Sala de aula']].map(function (f) {
-      return '<label class="peq"><input type="checkbox" class="u-f" value="' + f[0] + '"' + (csv(u.funcoes || 'QUESTOES').indexOf(f[0]) >= 0 ? ' checked' : '') + '> ' + f[1] + '</label>';
-    }).join('') + '</div><span class="mut peq">Os dois veem o mapa da turma, os relatórios dos alunos, os simulados e o gabarito comentado das turmas e disciplinas abaixo. Só "Questões e tutoria" cadastra questões.</span></div>' +
-    '<div class="campo"><span class="mut peq" style="font-weight:600">Disciplinas (nenhuma marcada = todas)</span><div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px">' +
+    '<div class="grp-prof"><div class="campo"><span class="mut peq" style="font-weight:600">Disciplinas (nenhuma marcada = todas)</span><div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px">' +
     discs.map(function (d) { return '<label class="peq"><input type="checkbox" class="u-d" value="' + esc(d) + '"' + (minhas.indexOf(d) >= 0 ? ' checked' : '') + '> ' + esc(d) + '</label>'; }).join('') +
     '</div></div><label class="campo"><span>Turmas que acompanha (separe por vírgula)</span><input type="text" id="u-turs" placeholder="Ex.: 3A, 3B" value="' + esc(u.turmas) + '"></label></div>' +
     '<div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">' +
@@ -2503,10 +2485,8 @@ function formUsuario(u, aoSalvar) {
       responsavelNome: $('#u-rn', md.el).value.trim(), responsavelEmail: $('#u-re', md.el).value.trim(),
       consentimento: $('#u-cons', md.el).checked ? 'SIM' : 'NAO',
       disciplinas: $$('.u-d:checked', md.el).map(function (x) { return x.value; }).join(', '),
-      turmas: csv($('#u-turs', md.el).value).join(', '),
-      funcoes: $$('.u-f:checked', md.el).map(function (x) { return x.value; }).join(', ')
+      turmas: csv($('#u-turs', md.el).value).join(', ')
     };
-    if (d.perfil === 'PROFESSOR' && !d.funcoes) { toast('Marque o tipo de professor: questões e tutoria, sala de aula ou os dois.', true); return; }
     if (d.perfil !== 'ALUNO') { d.matricula = ''; d.turma = ''; d.responsavelNome = ''; d.responsavelEmail = ''; }
     ocupado($('#u-ok', md.el), 'Salvando…', function () { return call('salvarUsuario', d); }).then(function (r) {
       md.fechar(); toast('Usuário salvo.'); aoSalvar();
@@ -2641,17 +2621,16 @@ function navegarBanco(alvo, itens, p, op) {
   return listaFinal('Por matéria · ' + p.disc + ' › ' + p.tema, p.sub || p.tema, sel, '');
 }
 VIEWS.questoes = function (m, p) {
-  var adm = S.user.perfil === 'ADM', aba = p.aba || '', fq = fazQuestoes();
+  var adm = S.user.perfil === 'ADM', aba = p.aba || '';
   var discs = disciplinasDe('ESPCEX');
-  m.innerHTML = cabPag(adm ? 'Banco de questões' : fq ? 'Minhas questões' : 'Questões dos simulados',
+  m.innerHTML = cabPag(adm ? 'Banco de questões' : 'Minhas questões',
     adm ? 'Questões enviadas pelos professores, curadoria, análise do professor e aprovação'
-      : fq ? 'Cadastre questões no padrão da banca. A curadoria analisa cada uma, você confere o relatório e a coordenação aprova. As dos colegas aparecem para consulta depois de entrar num simulado das suas turmas.'
-        : 'As questões dos simulados aplicados nas suas turmas, com a curadoria e o kit de correção que os alunos recebem. Só para consulta.',
+      : 'Cadastre questões no padrão da banca. A curadoria analisa cada uma, você confere o relatório e a coordenação aprova. As dos colegas da sua matéria aparecem para consulta depois de entrar num simulado das suas turmas.',
     (adm ? '<button class="btn" id="exp">Exportar lote p/ curadoria</button><button class="btn" id="imp">Importar curadoria</button><button class="btn" id="fml">Fórmulas em LaTeX</button>' +
       '<button class="btn" id="impq">Importar questões</button><button class="btn" id="enviar-arq">Enviar arquivo de questões</button>' : '') +
-    (adm || (fq && podeTemas()) ? '<button class="btn" id="temas">Temas de redação</button>' : '') +
-    '<button class="btn' + (fq ? '' : ' pri') + '" id="kit">Kit de correção</button>' + (adm ? '<button class="btn" id="catalogo">Catálogo de erros</button>' : '') +
-    (fq ? '<button class="btn pri" id="nova">+ Nova questão</button>' : '')) + abasBanco(aba) +
+    (adm || podeTemas() ? '<button class="btn" id="temas">Temas de redação</button>' : '') +
+    '<button class="btn" id="kit">Kit de correção</button>' + (adm ? '<button class="btn" id="catalogo">Catálogo de erros</button>' : '') +
+    '<button class="btn pri" id="nova">+ Nova questão</button>') + abasBanco(aba) +
     '<div class="card nao-imprimir">' + campoBusca('f-busca', p.busca, 'Palavras do comando ou das alternativas, ou o código da questão') + '<div class="linha">' +
     '<label class="campo" style="margin:0"><span>Situação</span><select id="f-status"><option value="">Todas</option>' +
     Object.keys(STATUS_Q).map(function (k) { return '<option value="' + k + '">' + STATUS_Q[k][0] + '</option>'; }).join('') + '</select></label>' +
@@ -2664,7 +2643,7 @@ VIEWS.questoes = function (m, p) {
   // nas abas Por simulado e Por matéria, a matéria e o tema são escolhidos nos passos: fica só o filtro de situação
   if (aba) ['#f-disc', '#f-tema', '#f-sub'].forEach(function (id) { $(id).closest('label').hidden = true; });
   $$('[data-banco-aba]', m).forEach(function (b) { b.onclick = function () { ir('questoes', { aba: b.getAttribute('data-banco-aba'), status: $('#f-status').value, busca: $('#f-busca').value }); }; });
-  if (!aba && fq) call('temasUltimoSimulado', {}).then(function (dados) {
+  if (!aba) call('temasUltimoSimulado', {}).then(function (dados) {
     var minhasD = !adm && S.user.disciplinas ? csv(S.user.disciplinas) : discs;
     var alvo = $('#temas-ult'); if (!alvo) return;
     var tem = minhasD.some(function (d) { return dados[d] && dados[d].temas.length; });
@@ -3992,8 +3971,8 @@ VIEWS.kit = function (m, p) {
   var discs = adm || !S.user.disciplinas ? disciplinasDe('ESPCEX') : csv(S.user.disciplinas);
   m.innerHTML = cabPag('Kit de correção',
     'Para cada questão aprovada: uma questão para cada alternativa errada, que treina aquele erro, e uma <b>gêmea</b>, com a mesma ideia em outro contexto, para o teste final. ' +
-      (adm ? 'O MIRA escreve, o professor confere e você aprova.' : fazQuestoes() ? 'O MIRA escreve, você confere e a coordenação aprova. Você também pode escrever as suas.'
-        : 'Aqui estão as das questões dos simulados aplicados nas suas turmas, só para consulta.'),
+      (adm ? 'O MIRA escreve, o professor confere e você aprova.' : 'O MIRA escreve, você confere e a coordenação aprova. Você também pode escrever as suas. ' +
+        'O kit das questões dos colegas já aplicadas nas suas turmas aparece só para consulta.'),
     (adm ? '<button class="btn" id="kt-imp">Importar o kit</button><button class="btn pri" id="kt-exp">Copiar para o MIRA</button>' : '')) + abasBanco(aba) +
     '<div class="card nao-imprimir">' + campoBusca('kt-busca', p.busca, 'Palavras do comando da questão, o erro ou o código') + '<div class="linha">' +
     '<label class="campo" style="margin:0"><span>Disciplina</span><select id="kt-disc"><option value="">Todas</option>' +
@@ -4037,8 +4016,7 @@ VIEWS.kit = function (m, p) {
     };
     if (!dados.maes.length) {
       l.innerHTML = '<div class="card vazio">' + icone('biblioteca', 'ic-vazio') + (adm ? 'Nenhuma questão aprovada com o diagnóstico das alternativas ainda. O kit é feito a partir delas.'
-        : fazQuestoes() ? 'Você ainda não tem questões aprovadas. O kit é feito a partir delas.'
-          : 'Ainda não há questões com kit nos simulados aplicados nas suas turmas.') + '</div>';
+        : 'Você ainda não tem questões aprovadas. O kit é feito a partir delas.') + '</div>';
       return;
     }
     if (!ms.length) { l.innerHTML = '<div class="card vazio">Nada para mostrar com este filtro.</div>'; return; }
