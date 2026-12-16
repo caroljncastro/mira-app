@@ -2109,7 +2109,7 @@ function ir(rota, params, modo) {
     .catch(function (e) { main.innerHTML = caixaErro(e); });
 }
 
-/** Professor de "Questões e tutoria" (ou sem tipo marcado, como antes) vê Minhas questões; o só de "Sala de aula" não */
+/** Professor de "Questões e tutoria" (ou sem tipo marcado, como antes) cadastra questões; o só de "Sala de aula" só consulta as já aplicadas */
 function fazQuestoes() {
   return S.user.perfil !== 'PROFESSOR' || csv(S.user.funcoes || 'QUESTOES').indexOf('QUESTOES') >= 0;
 }
@@ -2117,7 +2117,8 @@ function fazQuestoes() {
 /** Menu do perfil; o aluno com avaliação semanal (2º ano) ganha "Semana" logo depois do Início */
 function menuDoUsuario() {
   var menu = MENUS[S.user.perfil];
-  if (!fazQuestoes()) menu = menu.filter(function (x) { return x[0] !== 'questoes'; });
+  // professor só de sala: consulta as questões e o kit dos simulados já aplicados nas turmas dele
+  if (!fazQuestoes()) menu = menu.map(function (x) { return x[0] === 'questoes' ? ['questoes', 'Questões dos simulados'] : x; });
   if (S.user.perfil === 'ALUNO' && S.user.semanal) menu = [menu[0], ['semanal', 'Semana']].concat(menu.slice(1));
   return menu;
 }
@@ -2303,6 +2304,7 @@ VIEWS.painelProf = function (m) {
   var fq = fazQuestoes(); // professor só de sala de aula: sem Minhas questões
   return Promise.all([call('resultados'), fq ? call('listarQuestoes', {}) : [], call('temasUltimoSimulado', {}).catch(function () { return {}; })]).then(function (r) {
     var rs = r[0], qs = r[1], temas = r[2] || {};
+    qs = qs.filter(function (q) { return !q.soLeitura; }); // as de outros professores (já aplicadas) não contam aqui
     var por = {}; qs.forEach(function (q) { por[q.status] = (por[q.status] || 0) + 1; });
     var minhas = S.user.disciplinas ? csv(S.user.disciplinas).join(', ') : 'todas as disciplinas';
     var h = cabSaudacao('', 'Como suas turmas estão em ' + esc(minhas) + ' e o que fazer agora');
@@ -2340,7 +2342,7 @@ VIEWS.painelProf = function (m) {
 
     // cartões com ícone, como no Início do aluno
     var cardQ = !fq ? '<div class="card ini-card"><div class="ini-cab"><h2>' + icone('avaliacao') + 'Simulados</h2></div>' +
-      '<p class="mut peq ini-txt">Caderno e gabarito comentado dos simulados das suas turmas, para imprimir ou salvar em PDF.</p>' +
+      '<p class="mut peq ini-txt">Caderno e gabarito comentado dos simulados das suas turmas, para imprimir ou salvar em PDF. As questões e o kit de correção ficam em Questões dos simulados.</p>' +
       '<button class="btn" data-ir="simulados">Abrir os simulados</button></div>' : '<div class="card ini-card"><div class="ini-cab"><h2>' + icone('biblioteca') + 'Minhas questões</h2><span class="mut peq">' + qs.length + ' no total</span></div>' +
       '<div class="ini-nums"><div><b>' + (por.APROVADA || 0) + '</b><span>aprovadas</span></div>' +
       '<div><b>' + (por.ANALISE_PROF || 0) + '</b><span>para você analisar</span></div>' +
@@ -2639,15 +2641,17 @@ function navegarBanco(alvo, itens, p, op) {
   return listaFinal('Por matéria · ' + p.disc + ' › ' + p.tema, p.sub || p.tema, sel, '');
 }
 VIEWS.questoes = function (m, p) {
-  var adm = S.user.perfil === 'ADM', aba = p.aba || '';
+  var adm = S.user.perfil === 'ADM', aba = p.aba || '', fq = fazQuestoes();
   var discs = disciplinasDe('ESPCEX');
-  m.innerHTML = cabPag(adm ? 'Banco de questões' : 'Minhas questões',
-    adm ? 'Questões enviadas pelos professores, curadoria, análise do professor e aprovação' : 'Cadastre questões no padrão da banca. A curadoria analisa cada uma, você confere o relatório e a coordenação aprova.',
+  m.innerHTML = cabPag(adm ? 'Banco de questões' : fq ? 'Minhas questões' : 'Questões dos simulados',
+    adm ? 'Questões enviadas pelos professores, curadoria, análise do professor e aprovação'
+      : fq ? 'Cadastre questões no padrão da banca. A curadoria analisa cada uma, você confere o relatório e a coordenação aprova. As dos colegas aparecem para consulta depois de entrar num simulado das suas turmas.'
+        : 'As questões dos simulados aplicados nas suas turmas, com a curadoria e o kit de correção que os alunos recebem. Só para consulta.',
     (adm ? '<button class="btn" id="exp">Exportar lote p/ curadoria</button><button class="btn" id="imp">Importar curadoria</button><button class="btn" id="fml">Fórmulas em LaTeX</button>' +
       '<button class="btn" id="impq">Importar questões</button><button class="btn" id="enviar-arq">Enviar arquivo de questões</button>' : '') +
-    (adm || podeTemas() ? '<button class="btn" id="temas">Temas de redação</button>' : '') +
-    '<button class="btn" id="kit">Kit de correção</button>' + (adm ? '<button class="btn" id="catalogo">Catálogo de erros</button>' : '') +
-    '<button class="btn pri" id="nova">+ Nova questão</button>') + abasBanco(aba) +
+    (adm || (fq && podeTemas()) ? '<button class="btn" id="temas">Temas de redação</button>' : '') +
+    '<button class="btn' + (fq ? '' : ' pri') + '" id="kit">Kit de correção</button>' + (adm ? '<button class="btn" id="catalogo">Catálogo de erros</button>' : '') +
+    (fq ? '<button class="btn pri" id="nova">+ Nova questão</button>' : '')) + abasBanco(aba) +
     '<div class="card nao-imprimir">' + campoBusca('f-busca', p.busca, 'Palavras do comando ou das alternativas, ou o código da questão') + '<div class="linha">' +
     '<label class="campo" style="margin:0"><span>Situação</span><select id="f-status"><option value="">Todas</option>' +
     Object.keys(STATUS_Q).map(function (k) { return '<option value="' + k + '">' + STATUS_Q[k][0] + '</option>'; }).join('') + '</select></label>' +
@@ -2660,7 +2664,7 @@ VIEWS.questoes = function (m, p) {
   // nas abas Por simulado e Por matéria, a matéria e o tema são escolhidos nos passos: fica só o filtro de situação
   if (aba) ['#f-disc', '#f-tema', '#f-sub'].forEach(function (id) { $(id).closest('label').hidden = true; });
   $$('[data-banco-aba]', m).forEach(function (b) { b.onclick = function () { ir('questoes', { aba: b.getAttribute('data-banco-aba'), status: $('#f-status').value, busca: $('#f-busca').value }); }; });
-  if (!aba) call('temasUltimoSimulado', {}).then(function (dados) {
+  if (!aba && fq) call('temasUltimoSimulado', {}).then(function (dados) {
     var minhasD = !adm && S.user.disciplinas ? csv(S.user.disciplinas) : discs;
     var alvo = $('#temas-ult'); if (!alvo) return;
     var tem = minhasD.some(function (d) { return dados[d] && dados[d].temas.length; });
@@ -2680,8 +2684,10 @@ VIEWS.questoes = function (m, p) {
       '<a href="#" id="ver-an">Ver agora</a></div>';
     $('#ver-an').onclick = function (e) { e.preventDefault(); $('#f-status').value = 'ANALISE_PROF'; VIEWS.questoes.recarregar(); };
   }).catch(function () {});
-  if (ler(chaveRascunhoQuestao())) $('#nova').textContent = 'Continuar rascunho';
-  $('#nova').onclick = function () { formQuestao(null); };
+  if ($('#nova')) {
+    if (ler(chaveRascunhoQuestao())) $('#nova').textContent = 'Continuar rascunho';
+    $('#nova').onclick = function () { formQuestao(null); };
+  }
   if ($('#temas')) $('#temas').onclick = function () { ir('temas'); };
   $('#kit').onclick = function () { ir('kit'); };
   if ($('#catalogo')) $('#catalogo').onclick = function () { ir('catalogo'); };
@@ -2740,7 +2746,8 @@ VIEWS.questoes = function (m, p) {
       '<span class="meta">' + esc(q.disciplina) + (q.conteudo ? ' · ' + esc(q.conteudo) : '') + (q.subtemaEdital ? ' › ' + esc(q.subtemaEdital) + (q.subtemaAuto ? ' (sugerido)' : '') : '') +
       (q.curadoria && q.curadoria.dificuldade ? ' · ' + esc(q.curadoria.dificuldade) : '') + (q.imagemId ? ' · com figura' : '') +
       (q.origem ? ' · ' + esc(rotuloOrigem(q.origem)) : '') + '</span>' +
-      '<span class="dir">' + (adm ? esc(q.autorNome) + ' · ' : '') + dataBr(q.atualizadoEm) + '</span></div>' +
+      (q.soLeitura ? tag(TAG_CONSULTA, 'SIM') : '') +
+      '<span class="dir">' + (adm || q.soLeitura ? esc(q.autorNome) + ' · ' : '') + dataBr(q.atualizadoEm) + '</span></div>' +
       '<div class="q-trecho">' + esc(semFiguras(perguntaDe(q.enunciado))) + '</div></div>';
   };
   var ligarCartoes = function (l, qs) {
@@ -3742,6 +3749,8 @@ function formTema(t, depois) {
   };
 }
 
+var TAG_CONSULTA = { SIM: ['Só consulta', ''] };
+
 function verQuestao(q, aoMudar) {
   var adm = S.user.perfil === 'ADM';
   var autor = S.user.id === q.autorId;
@@ -3875,6 +3884,8 @@ function verQuestao(q, aoMudar) {
       '<button class="btn perigo" id="v-dev">Devolver ao professor</button>' +
       '<button class="btn ok" id="v-apr" style="margin-left:auto">Aprovar para simulados</button></div></div>';
     if (cur) h += '<p class="mut peq" style="text-align:right;margin:6px 0 0">Ao editar, a coordenação mantém a curadoria e a situação da questão.</p>';
+  } else if (q.soLeitura) {
+    h += '<p class="mut peq" style="text-align:right;margin-top:12px">Questão de ' + esc(q.autorNome) + ', já aplicada num simulado das suas turmas. Só para consulta.</p>';
   } else if (q.emSimulado && q.status !== 'DEVOLVIDA') {
     h += '<p class="mut peq" style="text-align:right;margin-top:12px">Esta questão já está num simulado. Para mudar, peça à coordenação que a devolva a você.</p>';
   } else if (q.status !== 'APROVADA') {
@@ -3981,7 +3992,8 @@ VIEWS.kit = function (m, p) {
   var discs = adm || !S.user.disciplinas ? disciplinasDe('ESPCEX') : csv(S.user.disciplinas);
   m.innerHTML = cabPag('Kit de correção',
     'Para cada questão aprovada: uma questão para cada alternativa errada, que treina aquele erro, e uma <b>gêmea</b>, com a mesma ideia em outro contexto, para o teste final. ' +
-      (adm ? 'O MIRA escreve, o professor confere e você aprova.' : 'O MIRA escreve, você confere e a coordenação aprova. Você também pode escrever as suas.'),
+      (adm ? 'O MIRA escreve, o professor confere e você aprova.' : fazQuestoes() ? 'O MIRA escreve, você confere e a coordenação aprova. Você também pode escrever as suas.'
+        : 'Aqui estão as das questões dos simulados aplicados nas suas turmas, só para consulta.'),
     (adm ? '<button class="btn" id="kt-imp">Importar o kit</button><button class="btn pri" id="kt-exp">Copiar para o MIRA</button>' : '')) + abasBanco(aba) +
     '<div class="card nao-imprimir">' + campoBusca('kt-busca', p.busca, 'Palavras do comando da questão, o erro ou o código') + '<div class="linha">' +
     '<label class="campo" style="margin:0"><span>Disciplina</span><select id="kt-disc"><option value="">Todas</option>' +
@@ -4001,7 +4013,7 @@ VIEWS.kit = function (m, p) {
   var filtrar = function (ms) {
     var f = $('#kt-most').value;
     return ms.filter(function (x) {
-      if (f === 'acao') return x.itens.some(function (k) { return acaoDe.indexOf(k.status) >= 0; });
+      if (f === 'acao') return !x.soLeitura && x.itens.some(function (k) { return acaoDe.indexOf(k.status) >= 0; });
       if (f === 'ajuste') return x.itens.some(function (k) { return k.status === 'AJUSTE'; });
       if (f === 'faltam') return x.faltam > 0;
       if (f === 'completos') return x.aprovadas === x.vagas;
@@ -4025,7 +4037,8 @@ VIEWS.kit = function (m, p) {
     };
     if (!dados.maes.length) {
       l.innerHTML = '<div class="card vazio">' + icone('biblioteca', 'ic-vazio') + (adm ? 'Nenhuma questão aprovada com o diagnóstico das alternativas ainda. O kit é feito a partir delas.'
-        : 'Você ainda não tem questões aprovadas. O kit é feito a partir delas.') + '</div>';
+        : fazQuestoes() ? 'Você ainda não tem questões aprovadas. O kit é feito a partir delas.'
+          : 'Ainda não há questões com kit nos simulados aplicados nas suas turmas.') + '</div>';
       return;
     }
     if (!ms.length) { l.innerHTML = '<div class="card vazio">Nada para mostrar com este filtro.</div>'; return; }
@@ -4034,7 +4047,8 @@ VIEWS.kit = function (m, p) {
       var vagas = x.erros.map(function (lt) { return { tipo: 'ERRO', l: lt }; }).concat([{ tipo: 'GEMEA', l: '' }]);
       return '<div class="card kit-mae" data-i="' + i + '"><div class="q-meta">' + (noSim ? '<b class="q-num">' + (noSim.n < 10 ? '0' : '') + noSim.n + '</b>' : usoDaQuestao(x.simulados)) +
         '<span class="meta">' + esc(x.disciplina) + (x.conteudo ? ' · ' + esc(x.conteudo) : '') +
-        (x.subtemaEdital ? ' › ' + esc(x.subtemaEdital) : '') + ' · ' + esc(x.id) + (adm ? ' · ' + esc(x.autorNome) : '') + '</span>' +
+        (x.subtemaEdital ? ' › ' + esc(x.subtemaEdital) : '') + ' · ' + esc(x.id) + (adm || x.soLeitura ? ' · ' + esc(x.autorNome) : '') + '</span>' +
+        (x.soLeitura ? tag(TAG_CONSULTA, 'SIM') : '') +
         '<span class="dir">' + x.aprovadas + ' de ' + x.vagas + ' aprovadas</span></div>' +
         '<div class="q-trecho">' + esc(semFiguras(x.trecho)) + '</div><div class="kit-vagas">' +
         vagas.map(function (v) {
@@ -4042,7 +4056,7 @@ VIEWS.kit = function (m, p) {
           var sub = v.tipo === 'GEMEA' ? 'Mesma ideia, outro contexto' : (x.conceitos[v.l] || '');
           return '<button class="kit-vaga' + (k ? '' : ' falta') + '" data-t="' + v.tipo + '" data-l="' + v.l + '"' + (k ? ' data-id="' + esc(k.id) + '"' : '') + '>' +
             '<b>' + rotuloVagaKit(v.tipo, v.l) + '</b><span class="kit-sub">' + esc(sub) + '</span>' +
-            (k ? tag(STATUS_Q, k.status) : '<span class="kit-falta">+ Escrever</span>') + '</button>';
+            (k ? tag(STATUS_Q, k.status) : '<span class="kit-falta">' + (x.soLeitura ? 'Ainda sem questão' : '+ Escrever') + '</span>') + '</button>';
         }).join('') + '</div></div>';
     };
     var ligarVagas = function (alvo, lista) {
@@ -4052,7 +4066,7 @@ VIEWS.kit = function (m, p) {
           b.onclick = function () {
             var id = b.getAttribute('data-id');
             if (id) verItemKit(id, carregar);
-            else formKit({ maeId: x.id, tipo: b.getAttribute('data-t'), alternativa: b.getAttribute('data-l') }, null, carregar);
+            else if (!x.soLeitura) formKit({ maeId: x.id, tipo: b.getAttribute('data-t'), alternativa: b.getAttribute('data-l') }, null, carregar);
           };
         });
       });
