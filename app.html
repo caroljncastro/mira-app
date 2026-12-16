@@ -565,6 +565,8 @@
   .ex-txt b { font-size: 16px; }
   .ex-txt small { font-size: 13px; color: var(--n-500); }
   .ex-linha .tag { flex: none; }
+  .ex-tags { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 45%; }
+  @media (max-width: 520px) { .ex-linha:has(.ex-tags) { flex-wrap: wrap; } .ex-tags { order: 3; flex-basis: 100%; max-width: none; justify-content: flex-start; } }
   .ex-seta { flex: none; width: 9px; height: 9px; border-right: 2px solid var(--marca-700); border-top: 2px solid var(--marca-700); transform: rotate(45deg); margin-right: 6px; }
   .cx-olho { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .16em;
     text-transform: uppercase; color: var(--marca-600); }
@@ -1807,7 +1809,7 @@ function sair(expirou) {
 // ---------------------------------------------------------------- casca
 var MENUS = {
   ADM: [['painel', 'Início'], ['questoes', 'Banco de questões'], ['simulados', 'Simulados'], ['semanal', 'Avaliação semanal'], ['resultados', 'Resultados'],
-    ['estrategias', 'Estratégias de estudo'], ['turmas', 'Mapa da turma'], ['usuarios', 'Usuários'], ['config', 'Configurações'], ['conta', 'Minha conta']],
+    ['estrategias', 'Estratégias de estudo'], ['turmas', 'Mapa da turma'], ['tutoria', 'Tutoria'], ['usuarios', 'Usuários'], ['config', 'Configurações'], ['conta', 'Minha conta']],
   PROFESSOR: [['painel', 'Início'], ['questoes', 'Minhas questões'], ['simulados', 'Simulados'], ['semanal', 'Avaliação semanal'], ['turmas', 'Mapa da turma'],
     ['resultados', 'Resultados'], ['estrategias', 'Estratégias de estudo'], ['conta', 'Minha conta']],
   ALUNO: [['painel', 'Início'], ['missoes', 'Painel'], ['edital', 'Edital'], ['meus', 'Simulados'], ['conta', 'Conta']]
@@ -1816,7 +1818,7 @@ var MENUS = {
 var ICONE_ROTA = {
   painel: 'painel', questoes: 'biblioteca', simulados: 'avaliacao', resultados: 'resultados', turmas: 'turmas',
   usuarios: 'alunos', config: 'ajustes', conta: 'perfil', meus: 'avaliacao', meusres: 'evolucao',
-  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo'
+  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo', tutoria: 'ajuda'
 };
 function iniciais(nome) {
   var p = String(nome || '').trim().split(/\s+/);
@@ -2106,7 +2108,7 @@ function ir(rota, params, modo) {
   $('#menu').innerHTML = '<img class="menu-logo" src="' + LOGO_EMBLEMA_BRANCO + '" alt="MIRA">' +
     (MENU_PERFIL[S.user.perfil] ? '<span class="menu-perfil">' + MENU_PERFIL[S.user.perfil] + '</span>' : '') + menu.map(function (m) {
     var ativo = m[0] === rota || ((rota === 'temas' || rota === 'kit' || rota === 'catalogo') && m[0] === 'questoes') || (rota === 'relatorio' && (m[0] === 'resultados' || (S.user.perfil === 'ALUNO' && m[0] === 'meus'))) ||
-      (rota === 'enviar' && (m[0] === 'meus' || m[0] === 'simulados'));
+      (rota === 'enviar' && (m[0] === 'meus' || m[0] === 'simulados')) || (rota === 'tutorado' && m[0] === 'tutoria');
     var ic = m[0] === 'painel' ? 'inicio' : ICONE_ROTA[m[0]];
     return '<button data-r="' + m[0] + '" class="' + (ativo ? 'ativo' : '') + '">' + icone(ic) + '<span>' + esc(m[1]) + '</span></button>';
   }).join('');
@@ -2123,6 +2125,11 @@ function ir(rota, params, modo) {
 function menuDoUsuario() {
   var menu = MENUS[S.user.perfil];
   if (S.user.perfil === 'ALUNO' && S.user.semanal) menu = [menu[0], ['semanal', 'Semana']].concat(menu.slice(1));
+  // professor com tutorados: Tutoria logo depois do Mapa da turma
+  if (S.user.perfil === 'PROFESSOR' && S.user.tutoria) {
+    var i = menu.map(function (x) { return x[0]; }).indexOf('turmas') + 1;
+    menu = menu.slice(0, i).concat([['tutoria', 'Tutoria']], menu.slice(i));
+  }
   return menu;
 }
 
@@ -2352,8 +2359,10 @@ VIEWS.painelProf = function (m) {
       }).join('') : '<p class="mut peq ini-txt">Ainda não há simulado corrigido nas suas turmas.</p>') +
       '<button class="btn" data-ir="turmas">Abrir o mapa da turma</button></div>';
     h += '<div class="grade-2 ini-cards">' + cardQ + cardT + '</div>';
+    h += '<div class="card" id="pp-escada"></div>'; // alunos na escada (some quando não há ninguém)
     m.innerHTML = h;
     ligarIr(m);
+    cardEscada($('#pp-escada', m), {}, true);
     if ($('#pp-res', m)) $('#pp-res', m).onclick = function () { ir('resultados', { simuladoId: rs[0].simuladoId }); };
     if ($('#pp-analise', m)) $('#pp-analise', m).onclick = function () { ir('questoes', { status: 'ANALISE_PROF' }); };
   });
@@ -5312,6 +5321,7 @@ VIEWS.relatorio = function (m, p) {
     h += notaDestaque(c ? c.notaFinal || 0 : det.nota, c ? 'nota final' : d.recorte ? 'em ' + d.recorte.join(' e ') : 'aproveitamento', nums, tagsRes);
     h += proximoPasso(det.porDisciplina, d.estrategias, aluno);
     h += aluno ? cardComoFoi(d) : cardComoFoiProfessor(d);
+    h += cardConversas(d, aluno);
     h += '<div class="card" id="rel-disc"><h2>Por disciplina</h2>' +
       det.porDisciplina.map(function (x) { return barra(x.disciplina, x.pct, x.acertos + '/' + x.total); }).join('') + '</div>';
 
@@ -5456,6 +5466,23 @@ function rotinaTxt(r) {
   return r ? '<p class="mut peq" style="margin:0 0 8px">Tempo de estudo declarado: <b>' + String(r.horas).replace('.', ',') + ' h por semana</b> (' +
     r.dias.map(function (x) { return ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][x]; }).join(', ') + '). As missões dele seguem esse tempo.</p>' : '';
 }
+/** Conversas sobre os erros (tutoria e professor) e a escada. Aluno: só a data e o resultado. */
+function cardConversas(d, aluno) {
+  var cs = d.conversas || [], es = d.escada || [];
+  if (aluno) return cs.length ? '<div class="card" id="rel-conv"><h2>Conversas sobre seus erros</h2><ul class="peq" style="margin:0;padding-left:18px">' + cs.map(function (c) {
+    return '<li>Conversa em ' + esc(dataBr(c.em)) + ' (questão ' + esc(String(c.n)) + ', ' + esc(c.disciplina) + '): ' + esc(c.resultado) + '.</li>';
+  }).join('') + '</ul></div>' : '';
+  if (!d.podeConversar) return '';
+  return '<div class="card nao-imprimir" id="rel-conv"><div class="linha" style="align-items:center"><h2 style="margin:0;flex:1">Conversa e escada</h2>' +
+    '<button class="btn" style="flex:none" onclick="ir(\'tutorado\', { alunoId: \'' + esc(d.aluno.id) + '\', resultadoId: \'' + esc(d.resultado.id) + '\' })">Conversar sobre um erro</button></div>' +
+    (es.length ? '<p class="peq" style="margin:10px 0 4px"><b>Escada:</b></p><ul class="peq" style="margin:0;padding-left:18px">' + es.map(function (e) {
+      return '<li>' + esc(e.disciplina) + ': ' + esc(e.descricao || e.codigo) + ' · degrau ' + e.degrau + ' (' + esc(e.rotulo.toLowerCase()) + '), ' + e.falhas.length + ' falhas</li>';
+    }).join('') + '</ul>' : '') +
+    (cs.length ? '<p class="peq" style="margin:10px 0 4px"><b>Conversas registradas neste simulado:</b></p><ul class="peq" style="margin:0;padding-left:18px">' + cs.map(function (c) {
+      return '<li>Questão ' + esc(String(c.nv)) + ' · ' + esc(c.causaRotulo) + (c.texto ? ': "' + esc(c.texto) + '"' : '') + ' <span class="mut">(' + esc(dataBr(String(c.em).slice(0, 10))) + (c.por ? ', ' + esc(c.por) : '') + ')</span></li>';
+    }).join('') + '</ul>' : (es.length ? '' : '<p class="mut peq" style="margin:8px 0 0">Nenhuma conversa registrada neste simulado. O erro previsto de cada questão fica fechado até você registrar.</p>')) + '</div>';
+}
+
 function cardComoFoiProfessor(d) {
   var p = d.pesquisa;
   if (!p) return '<div class="card" id="rel-pesq"><h2>Como foi a prova</h2>' + rotinaTxt(d.aluno.rotina) + '<p class="mut" style="margin:0">O aluno ainda não respondeu a pesquisa (ela é opcional).</p></div>';
@@ -6785,8 +6812,16 @@ VIEWS.painelAluno = function (m) {
 };
 
 /** Missões: placar (nível, meta da semana, estrelas, conquistas), disciplinas recolhidas e histórico */
+/** O tutor vê há quantos dias o aluno não abre o Painel: uma anotação por dia */
+function anotarVistoPainel() {
+  var hoje = hojeIso(0), k = 'mira_painel_' + S.user.id;
+  try { if (localStorage.getItem(k) === hoje) return; } catch (e) { }
+  call('vistoPainel', {}).then(function () { try { localStorage.setItem(k, hoje); } catch (e) { } }).catch(function () { });
+}
+
 VIEWS.missoes = function (m, p) {
   carregando(m);
+  anotarVistoPainel();
   var aba = p && p.aba === 'exercicios' ? 'exercicios' : 'missoes';
   return Promise.all([call('listarEstrategias', { status: 'APROVADA' }), call('resultados'), call('minhaCorrecao', {}).catch(function () { return []; })]).then(function (r) {
     var es = r[0], rs = r[1], gs = r[2] || [];
@@ -8113,6 +8148,221 @@ VIEWS.piloto = function (m, p) {
       ocupado(b, 'Salvando…', function () { return call('configPiloto', { maxGemeas: Number($('#pl-max').value), minutos: Number($('#pl-min').value), testeDepois: $('#pl-teste').checked }); })
         .then(function () { toast('Regras do piloto salvas.'); recarregar(); });
     };
+  });
+};
+</script>
+
+  <script>
+// =====================================================================
+// TUTORIA, CONVERSAS E ESCADA (Tutoria.gs, Escada.gs; protocolo 2.2, seções 2.4, 4.4 e 11.1)
+// Professor tutor: os próprios tutorados (resumo primeiro; o detalhe ao abrir o aluno), o roteiro com 1 ou 2 erros
+// sorteados da matéria dele e o registro da conversa. O erro previsto fica fechado até registrar.
+// Coordenação: os grupos de tutoria (escolhe o tutor de cada aluno) e quem está há 14 dias sem abrir o Painel.
+// =====================================================================
+var SINAL_TUT = { CAIU: ['Caiu', 'verm'], EVOLUIU: ['Evoluiu', 'verde'], '': ['', ''] };
+var DEGRAU_TAG = { 1: ['Rever o diagnóstico', 'azul'], 2: ['Pré-requisito', 'ambar'], 3: ['Outro jeito', 'ambar'], 4: ['Professor', 'verm'] };
+
+function diasSemPainelTxt(d) {
+  if (d === null || d === undefined) return 'ainda não abriu o Painel';
+  return d === 0 ? 'abriu o Painel hoje' : d === 1 ? 'abriu o Painel ontem' : 'há ' + d + ' dias sem abrir o Painel';
+}
+
+function linhaTutorado(a) {
+  var u = a.ultimo;
+  return '<button class="ex-linha" data-al="' + esc(a.id) + '"><span class="ex-txt"><b>' + esc(a.nome) + '</b>' +
+    '<small>' + esc(a.turma) + ' · ' + esc(diasSemPainelTxt(a.diasSemPainel)) +
+    (u ? ' · ' + esc(u.simulado) + ': ' + num(u.pct) + '%' + (u.dif !== null && u.dif !== undefined ? ' (' + (u.dif > 0 ? '+' : '') + num(u.dif) + ')' : '') : ' · sem simulado') + '</small></span>' +
+    '<span class="ex-tags">' + (a.chamar ? tag({ S: ['Chamar', 'ambar'] }, 'S') : '') + (a.sinal ? tag(SINAL_TUT, a.sinal) : '') +
+    (a.escada ? tag({ S: ['Escada', 'azul'] }, 'S') : '') + (a.conversaPendente ? tag({ S: ['Conversa a fazer', ''] }, 'S') : '') + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
+}
+
+function ligarTutorados(m) {
+  $$('[data-al]', m).forEach(function (b) { b.onclick = function () { ir('tutorado', { alunoId: b.getAttribute('data-al') }); }; });
+}
+
+function resumoTutorados(alunos, regras) {
+  var chamar = alunos.filter(function (a) { return a.chamar; }), caiu = alunos.filter(function (a) { return a.sinal === 'CAIU'; }),
+    evoluiu = alunos.filter(function (a) { return a.sinal === 'EVOLUIU'; });
+  return '<div class="grade"><div class="kpi"><small>Tutorados</small><b>' + alunos.length + '</b></div>' +
+    '<div class="kpi"><small>' + regras.dias + ' dias ou mais sem abrir o Painel</small><b>' + chamar.length + '</b></div>' +
+    '<div class="kpi"><small>Caíram ' + regras.dif + ' pontos ou mais</small><b>' + caiu.length + '</b></div>' +
+    '<div class="kpi"><small>Subiram ' + regras.dif + ' pontos ou mais</small><b>' + evoluiu.length + '</b></div></div>';
+}
+
+VIEWS.tutoria = function (m, p) {
+  p = p || {};
+  carregando(m);
+  return call('tutoria', p.tutorId ? { tutorId: p.tutorId } : {}).then(function (d) {
+    var adm = S.user.perfil === 'ADM', h = '';
+    if (!adm || d.tutor) {
+      var t = d.tutor;
+      h += cabPag(adm ? 'Tutoria · ' + esc(t.nome) : 'Tutoria', adm ? 'Grupo de tutoria' + (t.disciplinas ? ' · ' + esc(t.disciplinas) : '')
+        : 'Seus tutorados. A conversa de cada simulado tem 10 minutos; o MIRA sugere 1 ou 2 erros da sua matéria, e você decide se usa.');
+      h += '<div class="card">' + resumoTutorados(d.alunos, d.regras) +
+        '<p class="mut peq" style="margin:10px 0 0">Quem está ' + d.regras.dias + ' dias ou mais sem abrir o Painel: chame para conversar. Com ' + d.regras.diasCoord +
+        ' dias, a coordenação também vê. "Caiu" e "Evoluiu" comparam o último simulado com o anterior do mesmo tipo.</p></div>';
+      h += '<div class="card"><h2>Alunos</h2>' + (d.alunos.length ? '<div class="ex-lista">' + d.alunos.map(linhaTutorado).join('') + '</div>'
+        : '<p class="mut" style="margin:0">' + (adm ? 'Nenhum aluno neste grupo ainda.' : 'A coordenação ainda não montou o seu grupo.') + '</p>') + '</div>';
+      if (adm) h += '<div class="card"><h2>Montar o grupo</h2><p class="mut peq" style="margin-top:0">Marque os alunos deste tutor. Cada aluno tem um tutor só: ' +
+        'marcar aqui tira o aluno do grupo em que ele estava.</p>' +
+        '<label class="campo"><span>Procurar</span><input type="text" id="tg-busca" placeholder="Nome ou turma"></label>' +
+        '<div class="rolagem" style="max-height:360px"><table class="tab"><tr><th></th><th>Aluno</th><th>Turma</th><th>Tutor atual</th></tr>' +
+        d.todos.map(function (a) {
+          return '<tr data-busca="' + esc((a.nome + ' ' + a.turma).toLowerCase()) + '"><td><input type="checkbox" class="tg-al" value="' + esc(a.id) + '"' + (a.tutor === t.id ? ' checked' : '') + '></td>' +
+            '<td>' + esc(a.nome) + '</td><td>' + esc(a.turma) + '</td><td class="peq">' + esc(a.tutor === t.id ? 'este tutor' : a.tutorNome || '—') + '</td></tr>';
+        }).join('') + '</table></div>' +
+        '<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn pri" id="tg-salvar">Salvar o grupo</button></div></div>';
+      m.innerHTML = h;
+      ligarTutorados(m);
+      if (adm) {
+        $('#tg-busca').oninput = function () {
+          var q = this.value.toLowerCase().trim();
+          $$('tr[data-busca]', m).forEach(function (tr) { tr.hidden = q && tr.getAttribute('data-busca').indexOf(q) < 0; });
+        };
+        $('#tg-salvar').onclick = function () {
+          var ids = $$('.tg-al', m).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+          call('grupoTutoria', { tutorId: t.id, alunos: ids }).then(function (r) { toast('Grupo salvo: ' + r.alunos + ' aluno(s).'); ir('tutoria', { tutorId: t.id }, 'voltar'); })
+            .catch(function (e) { toast(msgErro(e), true); });
+        };
+      }
+      return;
+    }
+    // coordenação: os grupos
+    h += cabPag('Tutoria', 'Grupos de tutoria: cada aluno tem um tutor, que vê só os próprios tutorados.');
+    h += '<div class="card"><h2>Tutores</h2><p class="mut peq" style="margin-top:0">Abra um professor para montar o grupo dele.' +
+      (d.semTutor ? ' Há <b>' + d.semTutor + '</b> aluno(s) sem tutor.' : '') + '</p><div class="ex-lista">' +
+      d.tutores.map(function (t) {
+        return '<button class="ex-linha" data-tut="' + esc(t.id) + '"><span class="ex-txt"><b>' + esc(t.nome) + '</b><span class="mut peq">' + esc(t.disciplinas || 'todas as matérias') + '</span></span>' +
+          '<span class="ex-tags">' + (t.n ? tag({ S: [t.n + (t.n === 1 ? ' tutorado' : ' tutorados'), 'verde'] }, 'S') : tag({ S: ['Sem grupo', ''] }, 'S')) + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
+      }).join('') + '</div></div>';
+    h += '<div class="card"><h2>' + d.regras.diasCoord + ' dias ou mais sem abrir o Painel</h2>' +
+      (d.chamar.length ? '<p class="mut peq" style="margin-top:0">Pela regra do CAMIL, na segunda vez a coordenação também chama.</p><div class="ex-lista">' +
+        d.chamar.map(function (a) { var x = linhaTutorado(a); return a.tutor ? x.replace('</small></span>', ' · tutor: ' + esc(a.tutor) + '</small></span>') : x; }).join('') + '</div>'
+        : '<p class="mut" style="margin:0">Ninguém nesta situação.</p>') + '</div>';
+    h += '<div class="card" id="esc-adm"></div>';
+    m.innerHTML = h;
+    $$('[data-tut]', m).forEach(function (b) { b.onclick = function () { ir('tutoria', { tutorId: b.getAttribute('data-tut') }); }; });
+    ligarTutorados(m);
+    cardEscada($('#esc-adm'), {});
+  });
+};
+
+/** "Alunos na escada" (coordenação e professor): quem falhou mais de uma vez no mesmo erro */
+function cardEscada(alvo, filtro, soSeHouver) {
+  if (!alvo) return;
+  call('escada', filtro || {}).then(function (lista) {
+    if (!lista.length && soSeHouver) { alvo.remove(); return; }
+    // um aluno por linha; a lista já vem do degrau mais alto para o mais baixo
+    var porAluno = [], idx = {};
+    lista.forEach(function (e) { if (!idx[e.alunoId]) { idx[e.alunoId] = { itens: [] }; porAluno.push(idx[e.alunoId]); } idx[e.alunoId].itens.push(e); });
+    alvo.innerHTML = '<h2>Alunos na escada</h2><p class="mut peq" style="margin-top:0">Falharam mais de uma vez no mesmo erro (correção que voltou, gêmea, simulado seguinte). ' +
+      'A cada falha, o MIRA sobe um degrau: rever o diagnóstico, pré-requisito, outro jeito de estudar e, por último, a conversa com o professor. Não é rótulo do aluno: é sinal de que o caminho ainda não foi achado.</p>' +
+      (lista.length ? '<div class="ex-lista">' + porAluno.map(function (x, i) {
+        var e = x.itens[0], n = x.itens.length;
+        return '<button class="ex-linha" data-al="' + esc(e.alunoId) + '"' + (i >= 8 ? ' hidden data-mais' : '') + '><span class="ex-txt"><b>' + esc(e.nome) + '</b><small>' + esc(e.turma) + ' · ' + esc(e.disciplina) + ': ' +
+          esc(e.descricao || e.codigo) + (n > 1 ? ' e mais ' + (n - 1) + (n === 2 ? ' erro' : ' erros') : '') + '</small></span><span class="ex-tags">' + tag(DEGRAU_TAG, e.degrau) + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
+      }).join('') + '</div>' + (porAluno.length > 8 ? '<button class="btn peq" id="esc-mais" style="margin-top:10px">Mostrar os ' + porAluno.length + ' alunos</button>' : '')
+        : '<p class="mut" style="margin:0">Ninguém na escada.</p>');
+    var mais = $('#esc-mais', alvo);
+    if (mais) mais.onclick = function () { $$('[data-mais]', alvo).forEach(function (b) { b.hidden = false; }); mais.hidden = true; };
+    ligarTutorados(alvo);
+  }).catch(function () { alvo.remove(); });
+}
+
+function erroConversaHtml(e, i) {
+  var h = '<div class="card tut-erro"><div class="linha" style="align-items:center"><h2 style="margin:0;flex:1">Questão ' + esc(String(e.nv)) + ' · ' + esc(e.disciplina) + '</h2>' +
+    '<span style="flex:none">' + (e.conversa ? tag({ S: ['Conversa registrada', 'verde'] }, 'S') : e.sorteado ? tag({ S: ['Sorteada pelo MIRA', 'azul'] }, 'S') : '') + '</span></div>' +
+    '<p class="mut peq">' + esc(e.conteudo) + '</p>' + (e.pergunta ? '<p class="peq">' + esc(e.pergunta) + (e.pergunta.length >= 400 ? '…' : '') + '</p>' : '') +
+    '<p class="peq">Marcou <b>' + esc(e.marcada) + '</b>' + (e.alternativaMarcada ? ': ' + esc(e.alternativaMarcada) : '') + ' · a certa é <b>' + esc(e.correta) + '</b>.</p>';
+  if (e.fechado) {
+    h += '<p class="mut peq">O erro previsto fica fechado até você registrar a conversa: assim a sua escuta não é guiada pela hipótese.</p>' +
+      '<button class="btn pri" data-conv="' + i + '">Registrar a conversa</button>';
+  } else {
+    var c = e.conversa || {};
+    h += '<div class="aviso azul peq"><b>Você registrou:</b> ' + esc(c.causaRotulo) + (c.codigoOutro ? ' (' + esc(c.codigoOutro) + ')' : '') + (c.texto ? ' · "' + esc(c.texto) + '"' : '') +
+      ' <span class="mut">(' + esc(dataBr(String(c.em || '').slice(0, 10))) + (c.por ? ', ' + esc(c.por) : '') + ')</span></div>' +
+      '<p class="peq"><b>Erro previsto pela curadoria:</b> ' + esc(e.previsto && (e.previsto.descricao || e.previsto.erro) || 'sem diagnóstico cadastrado') +
+      (e.previsto && e.previsto.codigo ? ' <span class="mut">(' + esc(e.previsto.codigo) + ')</span>' : '') + '</p>' +
+      (e.rapida ? '<p class="peq"><b>Na pesquisa rápida o aluno escolheu:</b> ' + esc(e.rapida.texto) + (e.rapida.previsto ? ' (o previsto)' : '') + '</p>' : '') +
+      (c.meu ? '<button class="btn peq" data-apagar="' + esc(c.id) + '">Apagar este registro</button>' : '');
+  }
+  return h + '</div>';
+}
+
+function formConversa(e, d, depois) {
+  var opc = Object.keys(d.causas).map(function (k) { return '<label style="display:block;margin:4px 0"><input type="radio" name="cv-causa" value="' + k + '"> ' + esc(d.causas[k]) + '</label>'; }).join('');
+  var md = modal(topoModal('Conversa · questão ' + e.nv) + '<form id="cv">' +
+    '<div class="aviso azul peq"><b>Roteiro, nesta ordem:</b><ol style="margin:6px 0 0;padding-left:18px">' + d.roteiro.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol></div>' +
+    '<p class="peq" style="margin:10px 0 4px"><b>Anote primeiro o que o aluno disse.</b> O erro previsto aparece depois de salvar.</p>' +
+    '<label class="campo"><span>O que o aluno disse (curto; sem saúde, comportamento ou rótulo)</span><textarea id="cv-txt" maxlength="300" rows="3"></textarea></label>' +
+    '<div class="campo"><span>Causa encontrada</span>' + opc + '</div>' +
+    '<label class="campo" id="cv-cod-l" hidden><span>Qual erro do catálogo</span><select id="cv-cod"><option value="">Escolha…</option></select></label>' +
+    '<div class="linha"><label class="campo"><span>Ele já tinha visto a resolução?</span><select id="cv-viu"><option value="">Escolha…</option><option value="SIM">Sim</option><option value="NAO">Não</option></select></label>' +
+    '<label class="campo"><span>O roteiro foi seguido?</span><select id="cv-rot"><option value="">Escolha…</option>' +
+    Object.keys(d.roteiroSeguido).map(function (k) { return '<option value="' + k + '">' + esc(d.roteiroSeguido[k]) + '</option>'; }).join('') + '</select></label></div>' +
+    '<div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn fechar">Cancelar</button><button class="btn pri">Salvar a conversa</button></div></form>');
+  var catCarregado = false;
+  $$('input[name=cv-causa]', md.el).forEach(function (r) {
+    r.onchange = function () {
+      var outro = r.value === 'OUTRO_CODIGO';
+      $('#cv-cod-l', md.el).hidden = !outro;
+      if (outro && !catCarregado) {
+        catCarregado = true;
+        call('catalogoErros', {}).then(function (c) {
+          var lista = c.codigos || [];
+          $('#cv-cod', md.el).innerHTML = '<option value="">Escolha…</option>' + lista.map(function (x) { return '<option value="' + esc(x.codigo) + '">' + esc(x.codigo + ' · ' + x.descricao) + '</option>'; }).join('');
+        }).catch(function () {});
+      }
+    };
+  });
+  $('#cv', md.el).onsubmit = function (ev) {
+    ev.preventDefault();
+    var causa = ($('input[name=cv-causa]:checked', md.el) || {}).value;
+    call('registrarConversa', { resultadoId: d.resultadoId, n: e.n, causa: causa, codigoOutro: $('#cv-cod', md.el).value, texto: $('#cv-txt', md.el).value,
+      viuResolucao: $('#cv-viu', md.el).value, roteiro: $('#cv-rot', md.el).value, origem: d.tutor ? 'TUTORIA' : 'PROFESSOR' })
+      .then(function () { md.fechar(); toast('Conversa registrada.'); depois(); })
+      .catch(function (er) { toast(msgErro(er), true); });
+  };
+}
+
+VIEWS.tutorado = function (m, p) {
+  carregando(m);
+  return call('tutorado', { alunoId: p.alunoId, resultadoId: p.resultadoId || '' }).then(function (d) {
+    var recarregar = function () { ir('tutorado', p, 'voltar'); };
+    var h = cabPag(esc(d.aluno.nome), esc(d.aluno.turma) + ' · ' + esc(diasSemPainelTxt(d.diasSemPainel)) + (d.simulado ? ' · ' + esc(d.simulado.titulo) : ''));
+    if (d.notas.length) h += '<div class="card"><h2>Notas por matéria</h2>' + d.notas.map(function (x) {
+      return barra(x.disciplina, x.pct, num(x.pct) + '%');
+    }).join('') + (d.simulado.anterior ? '<p class="mut peq" style="margin:6px 0 0">Desde ' + esc(d.simulado.anterior) + ': ' + d.notas.filter(function (x) { return x.antes !== null; }).map(function (x) {
+      var df = Math.round(10 * (x.pct - x.antes)) / 10; return esc(x.disciplina) + ' ' + (df > 0 ? '+' : '') + num(df) + ' pontos';
+    }).join(', ') + '.</p>' : '') +
+      (d.missoes && d.missoes.total ? '<p class="peq" style="margin:8px 0 0">Missões deste simulado: <b>' + d.missoes.feitas + ' de ' + d.missoes.total + '</b> cumpridas.</p>' : '') + '</div>';
+    else h += '<div class="card"><p class="mut" style="margin:0">Ainda sem simulado.</p></div>';
+    if (d.escada.length) h += '<div class="card"><h2>Escada</h2><p class="mut peq" style="margin-top:0">Erros em que a missão ainda não funcionou. ' +
+      'No degrau "Rever o diagnóstico", converse para conferir se a hipótese da curadoria é a certa.</p>' + d.escada.map(function (e) {
+        return '<div class="ex-linha" style="cursor:default"><span class="ex-txt"><b>' + esc(e.disciplina) + ': ' + esc(e.descricao || e.codigo) + '</b><small>' +
+          e.falhas.map(function (f) { return esc(dataBr(f.em)) + ' ' + esc(f.rotulo.toLowerCase()); }).join(' · ') + '</small></span><span class="ex-tags">' + tag(DEGRAU_TAG, e.degrau) + '</span></div>';
+      }).join('') + '</div>';
+    var todos = d.erros.concat(d.outros || []);
+    if (d.simulado) h += '<div class="card"><h2>Roteiro da conversa</h2>' +
+      (d.erros.length ? '<p class="mut peq" style="margin-top:0">O MIRA sorteou ' + (d.erros.length === 1 ? '1 erro' : d.erros.length + ' erros') + (d.materias.length ? ' de ' + esc(d.materias.join(', ')) : '') +
+        '. Você decide se usa. Pergunte nesta ordem:</p><ol class="peq" style="margin:0 0 8px;padding-left:18px">' + d.roteiro.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>'
+        : '<p class="mut" style="margin:0">Nenhum erro ' + (d.materias.length ? 'de ' + esc(d.materias.join(', ')) + ' ' : '') + 'neste simulado para conversar.</p>') + '</div>' +
+      d.erros.map(function (e, i) { return erroConversaHtml(e, i); }).join('') +
+      ((d.outros || []).length ? '<details class="card"><summary><h2 style="display:inline">Outros erros deste simulado</h2></summary>' +
+        d.outros.map(function (e, i) { return erroConversaHtml(e, d.erros.length + i); }).join('') + '</details>' : '');
+    if (d.conversas.length) h += '<div class="card"><h2>Conversas registradas</h2><ul class="peq" style="margin:0;padding-left:18px">' + d.conversas.map(function (c) {
+      return '<li>' + esc(dataBr(String(c.em).slice(0, 10))) + ' · ' + esc(c.simulado) + ', questão ' + esc(String(c.nv)) + ' (' + esc(c.disciplina) + '): ' + esc(c.causaRotulo) +
+        (c.curadora ? ' <span class="mut">(conversa da coordenação, analisada à parte)</span>' : '') + (c.texto ? ' · "' + esc(c.texto) + '"' : '') + (c.por ? ' <span class="mut">· ' + esc(c.por) + '</span>' : '') + '</li>';
+    }).join('') + '</ul></div>';
+    m.innerHTML = h;
+    $$('[data-conv]', m).forEach(function (b) { b.onclick = function () { formConversa(todos[Number(b.getAttribute('data-conv'))], d, recarregar); }; });
+    $$('[data-apagar]', m).forEach(function (b) {
+      b.onclick = function () {
+        confirmar('Apagar este registro de conversa?', 'Apagar').then(function () {
+          call('apagarConversa', { id: b.getAttribute('data-apagar') }).then(function () { toast('Registro apagado.'); recarregar(); }).catch(function (e) { toast(msgErro(e), true); });
+        });
+      };
+    });
   });
 };
 </script>
