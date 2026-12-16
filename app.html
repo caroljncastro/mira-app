@@ -4502,6 +4502,7 @@ VIEWS.simulados = function (m, p) {
           (s.redacaoTema ? '<button class="btn peq" data-a="folha" data-i="' + i + '">Folha de redação</button>' : '') +
           (adm ? '<button class="btn peq" data-a="res" data-i="' + i + '">Resultados</button>' +
             '<button class="btn peq" data-a="mapa" data-i="' + i + '">Mapa da turma</button>' : '') +
+          (!adm && s.piloto ? '<button class="btn peq" data-a="piloto" data-i="' + i + '">Checagem em sala</button>' : '') +
           (adm ? '<button class="btn peq" data-a="lancar" data-i="' + i + '">Lançar cartão de aluno</button>' +
             '<button class="btn peq" data-a="ajustar" data-i="' + i + '">Anular ou trocar gabarito</button>' +
             '<button class="btn peq" data-a="analise" data-i="' + i + '">Análise para o MIRA</button>' +
@@ -6640,13 +6641,16 @@ function caixasDeSimulado(gs) {
  *  1) lista de simulados; 2) o simulado: 1º dia, 2º dia e Teste final; 3) só a parte escolhida.
  *  O caminho fica nos parâmetros da tela: { aba: 'exercicios', cx: caixa, parte: '1' | '2' | 'T' } */
 var TEXTO_LIBERACAO = 'O teste final de cada dia abre 2 dias depois que você termina as questões de correção daquele dia, ou 7 dias antes do próximo simulado, o que vier primeiro.';
-var ROTULO_PARTE = { '1': '1º dia', '2': '2º dia', T: 'Teste final', U: 'Questões de correção', C: 'Checagem em sala' };
-/** Piloto: a checagem em sala da caixa (a mesma para os dois dias) */
-function pilotoDaCaixa(c) { var g = [c['1'], c['2']].filter(function (x) { return x && x.piloto && x.piloto.checagem; })[0]; return g ? g.piloto : null; }
+var ROTULO_PARTE = { '1': '1º dia', '2': '2º dia', T: 'Teste final', U: 'Questões de correção', C1: 'Checagem em sala · 1º dia', C2: 'Checagem em sala · 2º dia', C: 'Checagem em sala' };
+/** Piloto: a checagem em sala de um dia da caixa (uma para cada dia), ou de qualquer dia se dia não vier */
+function pilotoDaCaixa(c, dia) {
+  var g = (dia ? [c[dia]] : [c['1'], c['2']]).filter(function (x) { return x && x.piloto && x.piloto.checagem; })[0];
+  return g ? g.piloto : null;
+}
 /** Situação de uma parte do simulado: [texto, cor da etiqueta, quantas faltam] */
 function situacaoParte(c, parte) {
-  if (parte === 'C') {
-    var pl = pilotoDaCaixa(c), sc = pl ? SIT_CK[pl.situacao] || ['', ''] : ['', ''];
+  if (parte === 'C1' || parte === 'C2') {
+    var pl = pilotoDaCaixa(c, parte.slice(1)), sc = pl ? SIT_CK[pl.situacao] || ['', ''] : ['', ''];
     return [sc[0], sc[1], 0];
   }
   if (parte === 'T') {
@@ -6684,8 +6688,11 @@ function telaExercicios(alvo, gs, p) {
   }
   var caixas = caixasDeSimulado(gs);
   var c = p.cx ? caixas.filter(function (x) { return x.chave === p.cx; })[0] : null;
-  var partes = function (cx) { return (cx.unico ? ['1'] : ['1', '2']).concat(pilotoDaCaixa(cx) ? ['C', 'T'] : ['T']); };
-  var rotulo = function (cx, k) { return cx.unico && k === '1' ? ROTULO_PARTE.U : ROTULO_PARTE[k]; };
+  var partes = function (cx) {
+    var dias = cx.unico ? ['1'] : ['1', '2'];
+    return dias.concat(dias.filter(function (k) { return pilotoDaCaixa(cx, k); }).map(function (k) { return 'C' + k; })).concat(['T']);
+  };
+  var rotulo = function (cx, k) { return cx.unico && k === '1' ? ROTULO_PARTE.U : cx.unico && k === 'C1' ? ROTULO_PARTE.C : ROTULO_PARTE[k]; };
   // 1) lista de simulados
   if (!c) {
     alvo.innerHTML = '<div class="card cx">' + faixaCx('Exercícios', 'Escolha o simulado', String(caixas.length)) +
@@ -6703,20 +6710,20 @@ function telaExercicios(alvo, gs, p) {
   if (!parte) {
     alvo.innerHTML = '<div class="card cx">' + faixaCx('Exercícios' + (c.data ? ' · aplicado em ' + dataBr(c.data) : ''), c.titulo, 'escolha a parte') +
       '<div class="ex-lista">' + partes(c).map(function (k) {
-        var sub = k === 'C' ? 'Em sala, pelo celular, sem consulta' : k === 'T' ? 'A mesma ideia dos seus erros, em outro contexto' : 'Uma questão para cada erro seu';
+        var sub = k.charAt(0) === 'C' ? 'Em sala, pelo celular, sem consulta' : k === 'T' ? 'A mesma ideia dos seus erros, em outro contexto' : 'Uma questão para cada erro seu';
         return linhaEx('data-ex-parte="' + k + '"', rotulo(c, k), sub, situacaoParte(c, k));
       }).join('') + '</div>' +
       '<p class="mut peq" style="margin:12px 0 0">' + TEXTO_LIBERACAO + '</p></div>';
     $$('[data-ex-parte]', alvo).forEach(function (b) {
       b.onclick = function () {
         var k = b.getAttribute('data-ex-parte');
-        if (k === 'C') return ir('checagem', { s: pilotoDaCaixa(c).checagem });
+        if (k.charAt(0) === 'C') return ir('checagem', { s: pilotoDaCaixa(c, k.slice(1)).checagem });
         ir3(c.chave, k);
       };
     });
     return;
   }
-  if (parte === 'C') { ir('checagem', { s: pilotoDaCaixa(c).checagem }, 'voltar'); return; }
+  if (parte.charAt(0) === 'C') { ir('checagem', { s: pilotoDaCaixa(c, parte.slice(1)).checagem }, 'voltar'); return; }
   // 3) só a parte escolhida
   var corpo;
   if (parte === 'T') {
@@ -7654,7 +7661,7 @@ VIEWS.checagem = function (m, p) {
       '<li>Antes de cada questão, diga quanta certeza você tem. Questão em branco conta como não resolvida.</li>' +
       '<li>As respostas certas aparecem no fim.</li></ul>';
     if (c.situacao === 'FECHADA') {
-      m.innerHTML = topo('Ainda não começou', nq) + '<p style="margin-top:0">A checagem é feita em sala, pelo celular, no dia que seus professores marcarem. Ela mostra o quanto você já corrigiu dos seus erros.</p>' + regras +
+      m.innerHTML = topo('Ainda não começou', nq) + '<p style="margin-top:0">A checagem é feita em sala, pelo celular, no dia combinado, quando o professor liberar. Ela mostra o quanto você já corrigiu dos seus erros.</p>' + regras +
         '<p class="mut peq" style="margin:0">Até lá, siga com as missões e as questões de correção do Painel.</p></div>';
       return;
     }
@@ -7759,18 +7766,19 @@ function resultadoChecagem(m, c) {
 }
 
 // ---------------------------------------------------------------- painel do piloto (coordenação)
-var SIT_CK_ADM = { FORA: ['Fora (0 ou 1 erro)', ''], SEM_ITENS: ['Sem gêmeas', ''], FECHADA: ['Aguardando', ''], NAO_COMECOU: ['Não começou', 'ambar'],
+var SIT_CK_ADM = { SEM_CARTAO: ['Sem cartão', ''], FORA: ['Fora (0 ou 1 erro)', ''], SEM_ITENS: ['Sem gêmeas', ''], FECHADA: ['Aguardando', ''], NAO_COMECOU: ['Não começou', 'ambar'],
   FAZENDO: ['Fazendo', 'azul'], FEITA: ['Feita', 'verde'], FALTOU: ['Falta registrada', ''], NAO_FEZ: ['Não fez', 'verm'] };
 var MOTIVOS_FALTA = { FALTOU: 'Faltou à aula', CELULAR: 'Sem celular', OUTRO: 'Outro motivo' };
 
 VIEWS.piloto = function (m, p) {
   carregando(m);
   return call('painelPiloto', { simuladoId: p.id }).then(function (d) {
-    var base = d.simulados[0], ch = d.checagem || {}, cfg = d.config;
+    var base = d.simulados[0], cfg = d.config, prof = !!d.professor;
+    var nomeDia = function (s) { return d.simulados.length > 1 || s.dia ? (s.dia === '2' ? '2º dia' : '1º dia') : 'Checagem'; };
     var titulo = String(base.titulo).replace(/\s*[·\-–—|,:]?\s*\(?\s*(\d\s*[ºo°]\s*dia|dia\s*\d)\s*\)?\s*$/i, '') || base.titulo;
-    var h = cabPag('Piloto · ' + esc(titulo), d.simulados.map(function (s) { return esc(s.codigo) + (s.dia ? ' (' + s.dia + 'º dia)' : ''); }).join(' + ') + ' · uso interno da coordenação');
-    // sorteio
-    h += '<div class="card"><h2>Sorteio dos erros em duas metades</h2>' +
+    var h = cabPag((prof ? 'Checagem em sala · ' : 'Piloto · ') + esc(titulo), d.simulados.map(function (s) { return esc(s.codigo) + (s.dia ? ' (' + s.dia + 'º dia)' : ''); }).join(' + ') + (prof ? '' : ' · uso interno da coordenação'));
+    // sorteio (só a coordenação)
+    if (!prof) h += '<div class="card"><h2>Sorteio dos erros em duas metades</h2>' +
       '<p class="mut peq" style="margin-top:0">Com o sorteio ligado, quando o aluno envia o cartão, o MIRA divide os erros dele em duas metades, por código de erro e equilibradas por matéria. ' +
       'Uma metade recebe missões e questões de correção na hora; a outra, a próxima rodada, só depois da checagem. Nota, gabarito e resolução saem para todos os erros. ' +
       'Nenhum professor vê as metades. Vale para os dois dias do simulado.</p>' +
@@ -7778,38 +7786,49 @@ VIEWS.piloto = function (m, p) {
       (d.cartoes ? '<span class="mut peq">' + d.cartoes + ' cartões enviados: o sorteio não muda mais.</span>'
         : '<button class="btn' + (d.sorteio ? '' : ' pri') + '" id="pl-sorteio" style="flex:none">' + (d.sorteio ? 'Desligar o sorteio' : 'Ligar o sorteio') + '</button>') + '</div></div>';
     if (d.sorteio) {
-      // checagem
-      var lim = ch.abertaEm ? ch.maxGemeas + ' gêmeas por aluno, ' + ch.minutos + ' minutos' : cfg.maxGemeas + ' gêmeas por aluno, ' + cfg.minutos + ' minutos';
+      // checagem: uma para cada dia do simulado, aberta pelo professor em sala no dia combinado
       h += '<div class="card"><h2>Checagem em sala</h2>' +
-        '<p class="mut peq" style="margin-top:0">No fim da semana 2, em sala, pelo celular e sem consulta. Cada aluno recebe a própria lista: as gêmeas dos erros sorteados, ' +
-        'das duas metades, em ordem misturada (' + esc(lim) + '). Quando o aluno envia, a próxima rodada dele é liberada; ao encerrar, a de todos.</p>' +
-        '<div class="linha" style="align-items:center">' + tag({ ABERTA: ['Aberta', 'azul'], ENCERRADA: ['Encerrada', 'verde'], '': ['Ainda não aberta', ''] }, ch.status || '') +
-        (ch.abertaEm ? '<span class="mut peq">Aberta em ' + esc(dataHoraBr(ch.abertaEm)) + (ch.encerradaEm ? ' · encerrada em ' + esc(dataHoraBr(ch.encerradaEm)) : '') + '</span>' : '') +
-        (ch.status === 'ABERTA' ? '<button class="btn pri" data-ck="ENCERRAR" style="flex:none">Encerrar a checagem</button>'
-          : ch.status === 'ENCERRADA' ? '<button class="btn" data-ck="REABRIR" style="flex:none">Reabrir</button>'
-            : '<button class="btn pri" data-ck="ABRIR" style="flex:none">Abrir a checagem</button>') + '</div></div>';
-      // alunos
-      var md = d.medida || {};
-      h += '<div class="card"><h2>Alunos</h2>' + (d.alunos.length ? '<div class="rolagem"><table class="tab"><tr><th>Aluno</th><th>Turma</th><th>Checagem</th><th class="num">Questões</th><th></th></tr>' +
+        '<p class="mut peq" style="margin-top:0">Uma para cada dia do simulado, aberta pelo professor em sala no dia combinado, pelo celular e sem consulta. ' +
+        'Cada aluno recebe a própria lista com as gêmeas das questões que errou naquele dia, em ordem misturada.' +
+        (prof ? ' Abra quando a turma estiver pronta e encerre quando o tempo acabar.' : ' Quando o aluno envia, a próxima rodada daquele dia é liberada; ao encerrar, a de todos.') + '</p>' +
+        d.simulados.map(function (s) {
+          var ch = s.checagem || {};
+          var lim = ch.abertaEm ? (prof ? '' : ch.maxGemeas + ' gêmeas por aluno, ') + ch.minutos + ' minutos' : (prof ? '' : cfg.maxGemeas + ' gêmeas por aluno, ') + cfg.minutos + ' minutos';
+          return '<div class="linha" style="align-items:center;margin-top:10px"><b style="flex:none;min-width:64px">' + esc(nomeDia(s)) + '</b>' +
+            '<span style="flex:none">' + tag({ ABERTA: ['Aberta', 'azul'], ENCERRADA: ['Encerrada', 'verde'], '': ['Ainda não aberta', ''] }, ch.status || '') + '</span>' +
+            '<span class="mut peq">' + (ch.abertaEm ? 'Aberta em ' + esc(dataHoraBr(ch.abertaEm)) + (ch.encerradaEm ? ' · encerrada em ' + esc(dataHoraBr(ch.encerradaEm)) : '') + ' · ' : '') + esc(lim) + '</span>' +
+            (ch.status === 'ABERTA' ? '<button class="btn pri" data-ck="ENCERRAR" data-s="' + esc(s.id) + '" style="flex:none">Encerrar</button>'
+              : ch.status === 'ENCERRADA' ? '<button class="btn" data-ck="REABRIR" data-s="' + esc(s.id) + '" style="flex:none">Reabrir</button>'
+                : '<button class="btn pri" data-ck="ABRIR" data-s="' + esc(s.id) + '" style="flex:none">Abrir a checagem</button>') + '</div>';
+        }).join('') + '</div>';
+      // alunos: a situação em cada dia
+      var md = d.medida || {}, varios = d.simulados.length > 1;
+      h += '<div class="card"><h2>Alunos</h2>' + (d.alunos.length ? '<div class="rolagem"><table class="tab"><tr><th>Aluno</th><th>Turma</th>' +
+        d.simulados.map(function (s) { return '<th>' + (varios ? esc(nomeDia(s)) : 'Checagem') + '</th>'; }).join('') + '</tr>' +
         d.alunos.map(function (a, i) {
-          return '<tr><td>' + esc(a.nome) + '</td><td>' + esc(a.turma) + '</td><td>' + tag(SIT_CK_ADM, a.situacao) +
-            (a.falta ? ' <span class="mut peq">' + esc(MOTIVOS_FALTA[a.falta.motivo] || '') + (a.falta.obs ? ': ' + esc(a.falta.obs) : '') + '</span>' : '') + '</td>' +
-            '<td class="num">' + (a.situacao === 'FORA' || a.situacao === 'SEM_ITENS' ? '—' : (a.situacao === 'FEITA' || a.situacao === 'FAZENDO' ? a.respondidas + ' de ' : '') + a.n) + '</td><td>' +
-            (a.situacao === 'FALTOU' ? '<button class="btn peq" data-tirar="' + i + '">Apagar falta</button>'
-              : ['NAO_COMECOU', 'FECHADA', 'NAO_FEZ'].indexOf(a.situacao) >= 0 ? '<button class="btn peq" data-falta="' + i + '">Registrar falta</button>' : '') + '</td></tr>';
+          return '<tr><td>' + esc(a.nome) + '</td><td>' + esc(a.turma) + '</td>' + a.dias.map(function (y, j) {
+            var sit = y.situacao;
+            return '<td>' + tag(SIT_CK_ADM, sit) +
+              (sit === 'FEITA' || sit === 'FAZENDO' ? ' <span class="mut peq">' + y.respondidas + ' de ' + y.n + '</span>' : '') +
+              (y.falta ? ' <span class="mut peq">' + esc(MOTIVOS_FALTA[y.falta.motivo] || '') + (y.falta.obs ? ': ' + esc(y.falta.obs) : '') + '</span>' : '') +
+              (sit === 'FALTOU' ? ' <button class="btn peq" data-tirar="' + i + '|' + j + '">Apagar falta</button>'
+                : ['NAO_COMECOU', 'FECHADA', 'NAO_FEZ'].indexOf(sit) >= 0 ? ' <button class="btn peq" data-falta="' + i + '|' + j + '">Registrar falta</button>' : '') + '</td>';
+          }).join('') + '</tr>';
         }).join('') + '</table></div>' : '<p class="mut" style="margin:0">Nenhum cartão enviado ainda.</p>') + '</div>';
+    }
+    if (d.sorteio && !prof) {
       // medida
       var pct = function (a, t) { return t ? num(100 * a / t) + '%' : '—'; };
       h += '<div class="card"><h2>A missão corrige o erro?</h2>' +
         '<p class="mut peq" style="margin-top:0">Para cada aluno, o acerto nas gêmeas da metade que estudou primeiro menos o acerto na metade da próxima rodada. ' +
-        'Entra quem fez a checagem e teve gêmeas das duas metades. É um piloto: leia sempre com o número de alunos e o intervalo.</p>' +
+        'Junta as checagens dos dois dias. Entra quem fez a checagem e teve gêmeas das duas metades. É um piloto: leia sempre com o número de alunos e o intervalo.</p>' +
         '<div class="grade"><div class="kpi"><small>Fizeram o simulado</small><b>' + (md.fizeram || 0) + '</b></div>' +
         '<div class="kpi"><small>Entraram na conta</small><b>' + (md.entraram || 0) + '</b></div>' +
         '<div class="kpi"><small>Diferença média</small><b>' + (md.diferenca ? (md.diferenca.media > 0 ? '+' : '') + num(md.diferenca.media) + ' pontos' : '—') + '</b>' +
         (md.diferenca && md.diferenca.de !== null ? '<span class="mut peq">intervalo de 95%: ' + num(md.diferenca.de) + ' a ' + num(md.diferenca.ate) + '</span>' : '') + '</div></div>' +
         '<ul class="peq" style="margin:12px 0 0;padding-left:18px">' +
         '<li>Fora do ciclo (0 ou 1 erro): ' + (md.fora || 0) + ' · sem gêmeas aprovadas: ' + (md.semItens || 0) + '</li>' +
-        '<li>Falta registrada: ' + (md.faltaram || 0) + ' · não fizeram até o encerramento: ' + (md.naoFizeram || 0) + (md.fazendo ? ' · fazendo agora: ' + md.fazendo : '') + '</li>' +
+        '<li>Checagens feitas: ' + (md.checagens || 0) + ' · falta registrada: ' + (md.faltaram || 0) + ' · não fizeram até o encerramento: ' + (md.naoFizeram || 0) + (md.fazendo ? ' · fazendo agora: ' + md.fazendo : '') + '</li>' +
         '<li>Metade estudada primeiro: ' + pct((md.acertos || {})[1], (md.itens || {})[1]) + ' de acerto em ' + ((md.itens || {})[1] || 0) + ' gêmeas (' + ((md.brancos || {})[1] || 0) + ' em branco)</li>' +
         '<li>Próxima rodada: ' + pct((md.acertos || {})[2], (md.itens || {})[2]) + ' de acerto em ' + ((md.itens || {})[2] || 0) + ' gêmeas (' + ((md.brancos || {})[2] || 0) + ' em branco)</li></ul>' +
         '<div style="margin-top:12px"><button class="btn" id="pl-dados" style="flex:none">Baixar os dados da checagem (sem nomes)</button></div></div>';
@@ -7823,11 +7842,11 @@ VIEWS.piloto = function (m, p) {
             return '<tr><td>' + esc(x.codigo) + '</td><td class="peq">' + esc(x.descricao) + '</td><td class="num">' + x.respostas + '</td><td class="num">' + x.previsto + ' de ' + x.respostas + '</td><td class="num">' + x.questoes + '</td></tr>';
           }).join('') + '</table></div>' : '<p class="mut" style="margin:0">Nenhuma resposta ainda.</p>') + '</div>';
     }
-    // regras gerais
-    h += '<div class="card"><h2>Regras do piloto</h2><p class="mut peq" style="margin-top:0">Valem para as checagens que ainda vão abrir (cada checagem guarda as regras do dia em que abriu). ' +
+    // regras gerais (só a coordenação)
+    if (!prof) h += '<div class="card"><h2>Regras do piloto</h2><p class="mut peq" style="margin-top:0">Valem para as checagens que ainda vão abrir (cada checagem guarda as regras do dia em que abriu). ' +
       'O limite de gêmeas sai da checagem cronometrada antes do S1 e não muda no meio do ano.</p>' +
       '<div class="linha"><label class="campo"><span>Gêmeas por aluno (no máximo)</span><input type="number" id="pl-max" min="1" max="30" value="' + cfg.maxGemeas + '"></label>' +
-      '<label class="campo"><span>Tempo da checagem (minutos)</span><input type="number" id="pl-min" min="5" max="120" value="' + cfg.minutos + '"></label></div>' +
+      '<label class="campo"><span>Tempo de cada checagem (minutos)</span><input type="number" id="pl-min" min="5" max="120" value="' + cfg.minutos + '"></label></div>' +
       '<label class="origem-op" style="margin:4px 0 12px"><input type="checkbox" id="pl-teste"' + (cfg.testeDepois ? ' checked' : '') + '> ' +
       'Depois da checagem, abrir o teste final em casa com as gêmeas que não entraram nela</label>' +
       '<button class="btn" id="pl-cfg" style="flex:none">Salvar as regras</button></div>';
@@ -7842,10 +7861,11 @@ VIEWS.piloto = function (m, p) {
     $$('[data-ck]', m).forEach(function (b) {
       b.onclick = function () {
         var a = b.getAttribute('data-ck');
-        var txt = a === 'ABRIR' ? 'Abrir a checagem? Os alunos poderão começar pelo celular assim que o professor avisar em sala.'
-          : a === 'ENCERRAR' ? 'Encerrar a checagem? Quem não fez fica sem medida neste ciclo, e a próxima rodada é liberada para todos.' : 'Reabrir a checagem?';
+        var sid = b.getAttribute('data-s'), s = d.simulados.filter(function (x) { return x.id === sid; })[0] || base, qual = varios || s.dia ? ' do ' + nomeDia(s) : '';
+        var txt = a === 'ABRIR' ? 'Abrir a checagem' + qual + '? Os alunos poderão começar pelo celular assim que você avisar em sala.'
+          : a === 'ENCERRAR' ? 'Encerrar a checagem' + qual + '? Quem não fez fica sem medida neste dia, e a próxima rodada é liberada para todos.' : 'Reabrir a checagem' + qual + '?';
         confirmar(txt, a === 'ABRIR' ? 'Abrir' : a === 'ENCERRAR' ? 'Encerrar' : 'Reabrir').then(function () {
-          return ocupado(b, 'Salvando…', function () { return call('checagemSimulado', { simuladoId: base.id, acao: a }); }).then(function (r) {
+          return ocupado(b, 'Salvando…', function () { return call('checagemSimulado', { simuladoId: sid, acao: a }); }).then(function (r) {
             toast(a === 'ENCERRAR' ? 'Checagem encerrada.' + (r.liberados ? ' Próxima rodada liberada.' : '') : 'Checagem aberta.');
             recarregar();
           });
@@ -7854,21 +7874,21 @@ VIEWS.piloto = function (m, p) {
     });
     $$('[data-falta]', m).forEach(function (b) {
       b.onclick = function () {
-        var a = d.alunos[+b.getAttribute('data-falta')];
-        var mf = modal(topoModal('Falta na checagem') + '<p style="margin-top:0">' + esc(a.nome) + ' fica sem medida neste ciclo. A próxima rodada dele chega quando a checagem for encerrada.</p>' +
+        var ij = b.getAttribute('data-falta').split('|'), a = d.alunos[+ij[0]], s = d.simulados[+ij[1]];
+        var mf = modal(topoModal('Falta na checagem' + (varios ? ' · ' + nomeDia(s) : '')) + '<p style="margin-top:0">' + esc(a.nome) + ' fica sem medida nesta checagem. A próxima rodada dele chega quando a checagem for encerrada.</p>' +
           '<label class="campo"><span>Motivo</span><select id="pf-mot">' + Object.keys(MOTIVOS_FALTA).map(function (k) { return '<option value="' + k + '">' + MOTIVOS_FALTA[k] + '</option>'; }).join('') + '</select></label>' +
           '<label class="campo"><span>Observação (opcional)</span><input id="pf-obs" maxlength="200"></label>' +
           '<div class="linha" style="justify-content:flex-end"><button class="btn fechar" style="flex:none">Cancelar</button><button class="btn pri" id="pf-ok" style="flex:none">Registrar</button></div>');
         $('#pf-ok', mf.el).onclick = function () {
-          ocupado(this, 'Salvando…', function () { return call('faltaChecagem', { simuladoId: base.id, alunoId: a.id, motivo: $('#pf-mot', mf.el).value, obs: $('#pf-obs', mf.el).value }); })
+          ocupado(this, 'Salvando…', function () { return call('faltaChecagem', { simuladoId: s.id, alunoId: a.id, motivo: $('#pf-mot', mf.el).value, obs: $('#pf-obs', mf.el).value }); })
             .then(function () { mf.fechar(); toast('Falta registrada.'); recarregar(); });
         };
       };
     });
     $$('[data-tirar]', m).forEach(function (b) {
       b.onclick = function () {
-        var a = d.alunos[+b.getAttribute('data-tirar')];
-        ocupado(b, 'Salvando…', function () { return call('faltaChecagem', { simuladoId: base.id, alunoId: a.id, motivo: '' }); }).then(function () { toast('Falta apagada.'); recarregar(); });
+        var ij = b.getAttribute('data-tirar').split('|'), a = d.alunos[+ij[0]], s = d.simulados[+ij[1]];
+        ocupado(b, 'Salvando…', function () { return call('faltaChecagem', { simuladoId: s.id, alunoId: a.id, motivo: '' }); }).then(function () { toast('Falta apagada.'); recarregar(); });
       };
     });
     if ($('#pl-dados')) $('#pl-dados').onclick = function () {
@@ -7879,7 +7899,7 @@ VIEWS.piloto = function (m, p) {
         toast(r.linhas + ' linhas baixadas.');
       });
     };
-    $('#pl-cfg').onclick = function () {
+    if ($('#pl-cfg')) $('#pl-cfg').onclick = function () {
       var b = this;
       ocupado(b, 'Salvando…', function () { return call('configPiloto', { maxGemeas: Number($('#pl-max').value), minutos: Number($('#pl-min').value), testeDepois: $('#pl-teste').checked }); })
         .then(function () { toast('Regras do piloto salvas.'); recarregar(); });
