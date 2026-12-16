@@ -596,6 +596,16 @@
   .teste-alts .btn { justify-content: flex-start; gap: 10px; text-align: left; font-weight: 400; white-space: normal; height: auto; background: #fff; }
   .figura { max-width: 100%; max-height: 320px; display: block; margin: 12px 0; border: 1px solid var(--n-200); border-radius: var(--r-ctl); }
 
+  /* Piloto: pesquisa rápida (uma pergunta por tela) e checagem em sala (uma questão por tela, números para pular) */
+  .rp-perg { margin: 14px 0 10px; font-size: 17px; color: var(--marca-700); }
+  .rp-alt { color: var(--n-700); }
+  .rp-ops .btn { min-height: 48px; }
+  .rp-pe, .ck-pe { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+  .ck-regras { margin: 0 0 14px; padding-left: 18px; line-height: 1.6; }
+  .ck-nums { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+  .ck-nums .btn { flex: none; min-width: 40px; min-height: 40px; justify-content: center; }
+  .ck-nums .btn.ck-feita:not(.pri) { background: var(--marca-50); border-color: var(--marca-600); color: var(--marca-700); }
+  .teste-alts .btn.pri .cx-letra { background: #fff; color: var(--marca-700); }
   /* Avaliação semanal (Certo ou Errado): relógio fixo no topo, botões Certo/Errado/Em branco, placar */
   .w-relogio { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 16px;
     padding: 12px 18px; border-radius: var(--r-card); background: var(--grad-destaque); color: #fff; box-shadow: var(--sombra-card); font-size: 14px; }
@@ -4538,9 +4548,11 @@ VIEWS.simulados = function (m, p) {
           (s.redacaoTema ? '<button class="btn peq" data-a="folha" data-i="' + i + '">Folha de redação</button>' : '') +
           (adm ? '<button class="btn peq" data-a="res" data-i="' + i + '">Resultados</button>' +
             '<button class="btn peq" data-a="mapa" data-i="' + i + '">Mapa da turma</button>' : '') +
+          (!adm && s.piloto ? '<button class="btn peq" data-a="piloto" data-i="' + i + '">Checagem em sala</button>' : '') +
           (adm ? '<button class="btn peq" data-a="lancar" data-i="' + i + '">Lançar cartão de aluno</button>' +
             '<button class="btn peq" data-a="ajustar" data-i="' + i + '">Anular ou trocar gabarito</button>' +
             '<button class="btn peq" data-a="analise" data-i="' + i + '">Análise para o MIRA</button>' +
+            '<button class="btn peq" data-a="piloto" data-i="' + i + '">' + (s.piloto ? 'Piloto: sorteio e checagem' : 'Piloto') + '</button>' +
             '<select data-a="status" data-i="' + i + '" style="width:auto;margin-left:auto;padding:5px 8px">' +
             Object.keys(STATUS_S).map(function (k) { return '<option value="' + k + '"' + (k === s.status ? ' selected' : '') + '>' + STATUS_S[k][0] + '</option>'; }).join('') +
             '</select>' : '') + '</div>' +
@@ -4581,6 +4593,7 @@ VIEWS.simulados = function (m, p) {
           if (a === 'lancar') return escolherAluno(s);
           if (a === 'ajustar') return ajustarGabarito(s, carregar);
           if (a === 'analise') return analiseParaClaude(s);
+          if (a === 'piloto') return ir('piloto', { id: s.id });
           if (a === 'redacao') return escolherTemaSimulado(s, carregar);
           if (a === 'folha') return verImpresso(s, 'redacao');
           if (a === 'cartao' && adm) return escolherCartoes(s);
@@ -5172,6 +5185,8 @@ VIEWS.enviar = function (m, p) {
               return call('enviarRespostas', { simuladoId: s.id, respostas: st.respostas, alunoId: p.alunoId,
                 versao: st.versao || null, ajustes: ajustesLeitura(st), foto: st.foto ? { base64: st.foto.base64 } : null });
             }).then(function (r) {
+              // piloto: antes da nota, a pesquisa rápida (2 ou 3 perguntas)
+              if (r.rapida) return ir('rapida', { id: r.id });
               toast('Cartão corrigido: ' + r.acertos + '/' + r.total + ' acertos.');
               // aluno: abre logo o "Como foi a prova?" (opcional), enquanto ele ainda lembra como fez a prova
               ir('relatorio', S.user.perfil === 'ALUNO' ? { id: r.id, pesquisa: 1 } : { id: r.id });
@@ -5272,6 +5287,7 @@ function verRelatorioImpresso(titulo, dados, acao) {
 VIEWS.relatorio = function (m, p) {
   carregando(m, 'Montando relatório…');
   return call('relatorio', { id: p.id }).then(function (d) {
+    if (d.rapidaPendente) return ir('rapida', { id: d.resultadoId }, 'voltar'); // piloto: a pesquisa rápida vem antes da nota
     var r = d.resultado, det = r.detalhe, a = d.aluno, s = d.simulado;
     var aluno = S.user.perfil === 'ALUNO';
     var h = cabPag(aluno ? 'Meu relatório' : a.nome,
@@ -5333,7 +5349,8 @@ VIEWS.relatorio = function (m, p) {
         return '<div class="def"><h3>' + esc(x.conceito) + ' <span class="tag">' + esc(x.disciplina) + '</span> ' +
           '<span class="tag verm">' + x.ocorrencias + 'x</span></h3>' +
           '<div class="peq"><b>O que a alternativa marcada sugere:</b> ' + esc(x.erro) + '</div>' +
-          '<div class="peq"><b>O que fazer:</b> ' + esc(x.recomendacao) + '</div>' +
+          (x.rodada2 ? '<div class="peq"><b>O que fazer:</b> chega na próxima rodada, depois da checagem em sala.</div>'
+            : '<div class="peq"><b>O que fazer:</b> ' + esc(x.recomendacao) + '</div>') +
           '<div class="mut peq">Questões: ' + x.questoes.join(', ') + '</div></div>';
       }).join('') : '<div class="card vazio">Nenhuma alternativa errada foi marcada.' +
         (det.brancos ? ' Questões em branco não geram diagnóstico: veja as prioridades ao lado.' : '') + '</div>') + '</div>';
@@ -6830,18 +6847,29 @@ function caixasDeSimulado(gs) {
  *  1) lista de simulados; 2) o simulado: 1º dia, 2º dia e Teste final; 3) só a parte escolhida.
  *  O caminho fica nos parâmetros da tela: { aba: 'exercicios', cx: caixa, parte: '1' | '2' | 'T' } */
 var TEXTO_LIBERACAO = 'O teste final de cada dia abre 2 dias depois que você termina as questões de correção daquele dia, ou 7 dias antes do próximo simulado, o que vier primeiro.';
-var ROTULO_PARTE = { '1': '1º dia', '2': '2º dia', T: 'Teste final', U: 'Questões de correção' };
+var ROTULO_PARTE = { '1': '1º dia', '2': '2º dia', T: 'Teste final', U: 'Questões de correção', C1: 'Checagem em sala · 1º dia', C2: 'Checagem em sala · 2º dia', C: 'Checagem em sala' };
+/** Piloto: a checagem em sala de um dia da caixa (uma para cada dia), ou de qualquer dia se dia não vier */
+function pilotoDaCaixa(c, dia) {
+  var g = (dia ? [c[dia]] : [c['1'], c['2']]).filter(function (x) { return x && x.piloto && x.piloto.checagem; })[0];
+  return g ? g.piloto : null;
+}
 /** Situação de uma parte do simulado: [texto, cor da etiqueta, quantas faltam] */
 function situacaoParte(c, parte) {
+  if (parte === 'C1' || parte === 'C2') {
+    var pl = pilotoDaCaixa(c, parte.slice(1)), sc = pl ? SIT_CK[pl.situacao] || ['', ''] : ['', ''];
+    return [sc[0], sc[1], 0];
+  }
   if (parte === 'T') {
     var ts = [c['1'], c['2']].filter(function (g) { return g && g.teste; });
-    if (!ts.length) return ['Depois das correções', '', 0];
-    var falta = 0, fechado = null;
+    if (!ts.length) return [pilotoDaCaixa(c) ? 'Depois da checagem' : 'Depois das correções', '', 0];
+    var falta = 0, fechado = null, depoisCk = false;
     ts.forEach(function (g) {
       if (g.teste.liberado) falta += g.teste.itens.filter(function (x) { return !x.resposta; }).length;
+      else if (g.teste.depoisDaChecagem) depoisCk = true;
       else if (!fechado || (g.teste.em && g.teste.em < fechado)) fechado = g.teste.em || fechado || 'breve';
     });
     if (falta) return [falta + ' para fazer', 'azul', falta];
+    if (depoisCk) return ['Abre depois da checagem', '', 0];
     if (fechado) return [fechado === 'breve' ? 'Abre depois das correções' : 'Abre em ' + dataBr(fechado), '', 0];
     return ['Feito', 'verde', 0];
   }
@@ -6866,8 +6894,11 @@ function telaExercicios(alvo, gs, p) {
   }
   var caixas = caixasDeSimulado(gs);
   var c = p.cx ? caixas.filter(function (x) { return x.chave === p.cx; })[0] : null;
-  var partes = function (cx) { return cx.unico ? ['1', 'T'] : ['1', '2', 'T']; };
-  var rotulo = function (cx, k) { return cx.unico && k === '1' ? ROTULO_PARTE.U : ROTULO_PARTE[k]; };
+  var partes = function (cx) {
+    var dias = cx.unico ? ['1'] : ['1', '2'];
+    return dias.concat(dias.filter(function (k) { return pilotoDaCaixa(cx, k); }).map(function (k) { return 'C' + k; })).concat(['T']);
+  };
+  var rotulo = function (cx, k) { return cx.unico && k === '1' ? ROTULO_PARTE.U : cx.unico && k === 'C1' ? ROTULO_PARTE.C : ROTULO_PARTE[k]; };
   // 1) lista de simulados
   if (!c) {
     alvo.innerHTML = '<div class="card cx">' + faixaCx('Exercícios', 'Escolha o simulado', String(caixas.length)) +
@@ -6885,13 +6916,20 @@ function telaExercicios(alvo, gs, p) {
   if (!parte) {
     alvo.innerHTML = '<div class="card cx">' + faixaCx('Exercícios' + (c.data ? ' · aplicado em ' + dataBr(c.data) : ''), c.titulo, 'escolha a parte') +
       '<div class="ex-lista">' + partes(c).map(function (k) {
-        var sub = k === 'T' ? 'A mesma ideia dos seus erros, em outro contexto' : 'Uma questão para cada erro seu';
+        var sub = k.charAt(0) === 'C' ? 'Em sala, pelo celular, sem consulta' : k === 'T' ? 'A mesma ideia dos seus erros, em outro contexto' : 'Uma questão para cada erro seu';
         return linhaEx('data-ex-parte="' + k + '"', rotulo(c, k), sub, situacaoParte(c, k));
       }).join('') + '</div>' +
       '<p class="mut peq" style="margin:12px 0 0">' + TEXTO_LIBERACAO + '</p></div>';
-    $$('[data-ex-parte]', alvo).forEach(function (b) { b.onclick = function () { ir3(c.chave, b.getAttribute('data-ex-parte')); }; });
+    $$('[data-ex-parte]', alvo).forEach(function (b) {
+      b.onclick = function () {
+        var k = b.getAttribute('data-ex-parte');
+        if (k.charAt(0) === 'C') return ir('checagem', { s: pilotoDaCaixa(c, k.slice(1)).checagem });
+        ir3(c.chave, k);
+      };
+    });
     return;
   }
+  if (parte.charAt(0) === 'C') { ir('checagem', { s: pilotoDaCaixa(c, parte.slice(1)).checagem }, 'voltar'); return; }
   // 3) só a parte escolhida
   var corpo;
   if (parte === 'T') {
@@ -6924,10 +6962,17 @@ function voltarExercicios() {
 
 /** Questões de correção de um resultado (um dia): uma questão para cada erro, com a lista, a autoavaliação e o gabarito comentado */
 var AUTOAVALIACAO = { SOZINHO: ['Acertei sozinho', 'verde'], AJUDA: ['Acertei com ajuda', 'azul'], ERREI: ['Errei', 'ambar'] };
+/** Piloto: quantos erros esperam a próxima rodada (nunca "erros ignorados") */
+function rodada2Html(g) {
+  var n = g.piloto ? g.piloto.rodada2 : 0;
+  if (!n) return '';
+  return '<p class="peq" style="margin-top:0"><b>Próxima rodada:</b> ' + (n === 1 ? 'mais um erro seu ganha' : 'mais ' + n + ' erros seus ganham') +
+    ' missões e questões de correção depois da checagem em sala. Até lá, foque nestas.</p>';
+}
 function blocoCorrecao(g, gi) {
-  if (!g.itens.length) return '<p class="mut" style="margin:0">Nenhuma questão de correção neste dia. Elas aparecem aqui quando seus professores prepararem as questões dos seus erros.</p>';
+  if (!g.itens.length) return rodada2Html(g) + '<p class="mut" style="margin:0">Nenhuma questão de correção neste dia. Elas aparecem aqui quando seus professores prepararem as questões dos seus erros.</p>';
   var feitas = g.itens.filter(function (x) { return x.feita; }).length, refazer = g.itens.filter(function (x) { return x.volta; }).length;
-  return '<p class="mut peq" style="margin-top:0">' + (refazer ? (refazer === 1 ? 'Uma questão está marcada para refazer' : refazer + ' questões estão marcadas para refazer') + ': você errou a gêmea dela no teste final. ' : 'Uma questão para cada erro seu neste dia. ') +
+  return rodada2Html(g) + '<p class="mut peq" style="margin-top:0">' + (refazer ? (refazer === 1 ? 'Uma questão está marcada para refazer' : refazer + ' questões estão marcadas para refazer') + ': você errou a gêmea dela no teste final. ' : 'Uma questão para cada erro seu neste dia. ') +
     'Resolva sozinho, marque como foi e só depois veja o gabarito comentado. Cada uma vale +' + (PONTOS_CORRECAO + PONTOS_COMO_FOI_CORRECAO) + ' pontos.</p>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px">' +
     (feitas < g.itens.length ? '<button class="btn' + (gi ? '' : ' pri') + '" style="flex:none" data-corr-lista="' + esc(g.resultadoId) + '">Ver as questões para resolver</button>' : '') +
@@ -7026,6 +7071,10 @@ function blocoTesteFinal(g, gi, primeiro, rotulo) {
   var t = g.teste, resp = t.itens.filter(function (x) { return x.resposta; }).length, certas = t.itens.filter(function (x) { return x.ok; }).length;
   var html = '<div' + (primeiro ? '' : ' class="cx-sep"') + '>' + (rotulo ? olhoCx('Teste final · ' + rotulo) : '');
   var nq = t.itens.length + (t.itens.length === 1 ? ' questão' : ' questões');
+  if (!t.liberado && t.depoisDaChecagem) {
+    return html + tituloCx('Teste final', 'depois da checagem', 'h3') +
+      '<p class="mut peq" style="margin-top:0">Neste simulado, a checagem em sala vem primeiro. Depois dela, o teste final abre com as gêmeas que não entraram na checagem.</p></div>';
+  }
   if (!t.liberado) {
     return html + tituloCx('Teste final', t.em ? 'abre em ' + dataBr(t.em) : 'em breve', 'h3') +
       '<p class="mut peq" style="margin-top:0">' + nq + ' gêmeas: a mesma ideia das questões que você errou, em outro contexto. ' +
@@ -7741,6 +7790,331 @@ function correcaoSemanalAluno(m, s) {
       }).join('') + '</div></div>';
   });
 }
+</script>
+
+  <script>
+// ================================================================ piloto de 2027 (Piloto.gs)
+// Aluno: pesquisa rápida antes da nota (rota rapida) e checagem em sala pelo celular (rota checagem).
+// Coordenação: painel do piloto de cada simulado (rota piloto): sorteio, checagem, faltas, medida e dados.
+// Nenhuma tela mostra a ninguém quais erros de um aluno estão em cada metade.
+
+// ---------------------------------------------------------------- pesquisa rápida (aluno, logo depois do envio)
+VIEWS.rapida = function (m, p) {
+  carregando(m);
+  return call('minhaRapida', { resultadoId: p.id }).then(function (r) {
+    if (!r.pendente) return ir('relatorio', { id: p.id, pesquisa: 1 }, 'voltar');
+    var resp = {}, i = 0;
+    var desenhar = function () {
+      var x = r.itens[i];
+      m.innerHTML = '<div class="card cx">' + faixaCx('Antes da nota', 'Uma pergunta rápida', (i + 1) + ' de ' + r.itens.length) +
+        '<p style="margin-top:0">Na questão <b>' + x.nv + '</b> (' + esc(x.disciplina) + ') você marcou <b>' + esc(x.marcada) + '</b>' +
+        (x.alternativa ? ': <span class="rp-alt">' + esc(x.alternativa) + '</span>' : '.') + '</p>' +
+        '<h3 class="rp-perg">O que mais se parece com o que você pensou?</h3>' +
+        '<div class="teste-alts rp-ops">' + x.opcoes.map(function (o) {
+          return '<button class="btn" data-op="' + esc(o.id) + '">' + esc(o.texto) + '</button>';
+        }).join('') + '</div>' +
+        '<div id="rp-outro" hidden><label class="campo"><span>Quer contar? (opcional)</span><textarea id="rp-obs" rows="2" maxlength="300"></textarea></label>' +
+        '<button class="btn pri" id="rp-seguir" style="flex:none">Continuar</button></div>' +
+        '<div class="rp-pe"><span class="mut peq">Não há resposta certa: escolha o que mais lembra o seu raciocínio.</span>' +
+        '<button class="btn peq" id="rp-pular" style="flex:none">Pular</button></div></div>';
+      $$('[data-op]', m).forEach(function (b) {
+        b.onclick = function () {
+          var op = b.getAttribute('data-op');
+          if (op === 'OUTRO') { $('#rp-outro', m).hidden = false; $$('[data-op]', m).forEach(function (y) { y.classList.toggle('pri', y === b); }); $('#rp-obs', m).focus(); return; }
+          resp[x.n] = { op: op }; seguir();
+        };
+      });
+      $('#rp-seguir', m).onclick = function () { resp[x.n] = { op: 'OUTRO', obs: $('#rp-obs', m).value }; seguir(); };
+      $('#rp-pular', m).onclick = function () { resp[x.n] = { op: 'PULOU' }; seguir(); };
+    };
+    var seguir = function () {
+      if (i < r.itens.length - 1) { i++; desenhar(); window.scrollTo(0, 0); return; }
+      carregando(m, 'Guardando…');
+      call('responderRapida', { resultadoId: p.id, itens: resp }).then(function () {
+        ir('relatorio', { id: p.id, pesquisa: 1 }, 'voltar');
+      }).catch(function (e) { m.innerHTML = caixaErro(e); });
+    };
+    desenhar();
+  });
+};
+
+// ---------------------------------------------------------------- checagem em sala (aluno, no celular)
+var CK_RELOGIO = null;
+function pararRelogioCk() { if (CK_RELOGIO) { clearInterval(CK_RELOGIO); CK_RELOGIO = null; } }
+var SIT_CK = { FECHADA: ['Em sala, em breve', ''], NAO_COMECOU: ['Aberta agora', 'azul'], FAZENDO: ['Em andamento', 'azul'], FEITA: ['Feita', 'verde'],
+  FALTOU: ['Não feita', ''], NAO_FEZ: ['Não feita', ''], SEM_ITENS: ['Sem questões', ''], FORA: ['Fora deste ciclo', ''] };
+
+VIEWS.checagem = function (m, p) {
+  pararRelogioCk();
+  carregando(m);
+  return call('minhaChecagem', { simuladoId: p.s }).then(function (c) {
+    var topo = function (frase, num) { return '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.titulo, frase, num); };
+    var nq = c.n + (c.n === 1 ? ' questão' : ' questões');
+    if (c.situacao === 'FAZENDO') return responderChecagem(m, c);
+    if (c.situacao === 'FEITA') return resultadoChecagem(m, c);
+    if (c.situacao === 'SEM_ITENS') {
+      m.innerHTML = topo('Nada para checar', '0') + '<p style="margin:0">Não há questões de checagem para você neste simulado. Suas missões e questões de correção continuam no Painel.</p></div>';
+      return;
+    }
+    if (c.situacao === 'FALTOU' || c.situacao === 'NAO_FEZ') {
+      m.innerHTML = topo('Checagem não feita', nq) + '<p style="margin:0">' + (c.situacao === 'FALTOU' ? 'A coordenação registrou que você não fez esta checagem. ' : 'A checagem foi encerrada. ') +
+        'Tudo bem: as missões e as questões de correção da próxima rodada ' + (c.rodada2 ? 'já estão no seu Painel.' : 'chegam ao seu Painel quando a checagem for encerrada.') + '</p></div>';
+      return;
+    }
+    var regras = '<ul class="ck-regras"><li><b>' + nq + '</b>, uma por tela, a mesma ideia dos seus erros em outro contexto.</li>' +
+      '<li><b>' + c.minutos + ' minutos</b>, contados a partir de Começar. Faça quantas conseguir: não precisa terminar todas. Se o tempo acabar, vale o que você marcou.</li>' +
+      '<li><b>Sem consulta.</b> Use papel para as contas.</li>' +
+      '<li>Antes de cada questão, diga quanta certeza você tem. Questão em branco conta como não resolvida.</li>' +
+      '<li>As respostas certas aparecem no fim.</li></ul>';
+    if (c.situacao === 'FECHADA') {
+      m.innerHTML = topo('Ainda não começou', nq) + '<p style="margin-top:0">A checagem é feita em sala, pelo celular, no dia combinado, quando o professor liberar. Ela mostra o quanto você já corrigiu dos seus erros.</p>' + regras +
+        '<p class="mut peq" style="margin:0">Até lá, siga com as missões e as questões de correção do Painel.</p></div>';
+      return;
+    }
+    m.innerHTML = topo('Pronto para começar', nq) + '<p style="margin-top:0">Comece só quando o professor avisar em sala.</p>' + regras +
+      '<button class="btn pri" id="ck-comecar">Começar</button></div>';
+    $('#ck-comecar').onclick = function () {
+      var b = this;
+      ocupado(b, 'Abrindo…', function () { return call('comecarChecagem', { simuladoId: p.s }); }).then(function (c2) { responderChecagem(m, c2); });
+    };
+  });
+};
+
+/** Uma questão por tela, com o relógio no topo; cada toque fica guardado (no servidor e no aparelho) */
+function responderChecagem(m, c) {
+  var resp = {}, i = 0, fim = Date.now() + c.restante * 1000, enviando = false, figs = {};
+  c.itens.forEach(function (x) { resp[x.kitId] = { r: x.r || '', c: x.c || '' }; });
+  var chave = 'mira_checagem_' + S.user.id + '_' + c.simuladoId;
+  try { var local = JSON.parse(localStorage.getItem(chave) || 'null'); if (local) Object.keys(local).forEach(function (k) { if (resp[k]) resp[k] = local[k]; }); } catch (e) { }
+  var guardar = function () { try { localStorage.setItem(chave, JSON.stringify(resp)); } catch (e) { } };
+  var salvar = function (x) {
+    call('responderChecagem', { simuladoId: c.simuladoId, kitId: x.kitId, r: resp[x.kitId].r, c: resp[x.kitId].c })
+      .then(function (r) { if (r && r.fim) enviar(true); }).catch(function () { /* fica no aparelho e vai de novo no próximo toque */ });
+  };
+  var desenhar = function () {
+    var x = c.itens[i], rr = resp[x.kitId], ultima = i === c.itens.length - 1;
+    var alts = c.alternativas.filter(function (l) { return x.alternativas[l] !== undefined && x.alternativas[l] !== ''; });
+    m.innerHTML = '<div class="w-relogio" id="ck-rel" role="timer" aria-live="off"><span>Checagem · questão ' + (i + 1) + ' de ' + c.itens.length + '</span><b id="ck-tempo">' + minSeg((fim - Date.now()) / 1000) + '</b></div>' +
+      '<div class="card"><div class="ck-nums" role="group" aria-label="Ir para a questão">' + c.itens.map(function (y, k) {
+        var feita = resp[y.kitId].r;
+        return '<button class="btn peq' + (k === i ? ' pri' : '') + (feita ? ' ck-feita' : '') + '" data-ir-q="' + k + '" aria-label="Questão ' + (k + 1) + (feita ? ', respondida' : '') + '">' + (k + 1) + '</button>';
+      }).join('') + '</div>' +
+      '<div class="cx-cab"><span class="cx-mat">' + esc(x.disciplina) + '</span></div>' +
+      '<p class="mut peq" style="margin:10px 0 0">Antes de marcar: quanta certeza você tem?</p>' +
+      '<div class="teste-cert" role="group" aria-label="Quanta certeza você tem?">' + Object.keys(CERTEZAS).map(function (k) {
+        return '<button class="btn peq' + (rr.c === k ? ' pri' : '') + '" aria-pressed="' + (rr.c === k) + '" data-ck-c="' + k + '">' + CERTEZAS[k] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="teste-q"><div id="ck-enun">' + enunciadoHtml(x.enunciado, figs[x.kitId] || null, x.nFiguras) + '</div>' +
+      '<div class="teste-alts" style="margin-top:12px">' + alts.map(function (l) {
+        var on = rr.r === l;
+        return '<button class="btn' + (on ? ' pri' : '') + '" aria-pressed="' + on + '" data-ck-r="' + l + '"><span class="cx-letra">' + l + '</span><span>' + esc(x.alternativas[l]) + '</span></button>';
+      }).join('') + '</div>' +
+      (rr.r ? '<p class="mut peq" style="margin:8px 0 0">Para deixar em branco, toque de novo na letra marcada.</p>' : '') + '</div>' +
+      '<div class="ck-pe">' + (i ? '<button class="btn" id="ck-ant" style="flex:none">Anterior</button>' : '<span></span>') +
+      (ultima ? '<button class="btn pri" id="ck-enviar" style="flex:none">Enviar a checagem</button>' : '<button class="btn pri" id="ck-prox" style="flex:none">Próxima</button>') + '</div></div>';
+    if (x.nFiguras && !figs[x.kitId]) {
+      call('figurasChecagem', { simuladoId: c.simuladoId, kitId: x.kitId }).then(function (l) {
+        figs[x.kitId] = l.map(function (f) { return f.url; });
+        if (c.itens[i] === x && $('#ck-enun', m)) $('#ck-enun', m).innerHTML = enunciadoHtml(x.enunciado, figs[x.kitId], x.nFiguras);
+      }).catch(function () { });
+    }
+    $$('[data-ck-c]', m).forEach(function (b) {
+      b.onclick = function () { var k = b.getAttribute('data-ck-c'); rr.c = rr.c === k ? '' : k; guardar(); salvar(x); desenhar(); };
+    });
+    $$('[data-ck-r]', m).forEach(function (b) {
+      b.onclick = function () { var l = b.getAttribute('data-ck-r'); rr.r = rr.r === l ? '' : l; guardar(); salvar(x); desenhar(); };
+    });
+    $$('[data-ir-q]', m).forEach(function (b) { b.onclick = function () { i = +b.getAttribute('data-ir-q'); desenhar(); window.scrollTo(0, 0); }; });
+    if ($('#ck-ant', m)) $('#ck-ant', m).onclick = function () { i--; desenhar(); window.scrollTo(0, 0); };
+    if ($('#ck-prox', m)) $('#ck-prox', m).onclick = function () { i++; desenhar(); window.scrollTo(0, 0); };
+    if ($('#ck-enviar', m)) $('#ck-enviar', m).onclick = function () {
+      var brancas = c.itens.filter(function (y) { return !resp[y.kitId].r; }).length;
+      confirmar((brancas ? brancas + (brancas === 1 ? ' questão ficou' : ' questões ficaram') + ' em branco. ' : '') + 'Depois de enviar, não dá para mudar as respostas. Enviar a checagem?', 'Enviar').then(function () { enviar(false); });
+    };
+  };
+  var enviar = function (porTempo) {
+    if (enviando) return; enviando = true; pararRelogioCk();
+    carregando(m, 'Enviando…');
+    // manda de novo o que ficou só no aparelho e depois envia
+    Promise.all(c.itens.map(function (x) {
+      return call('responderChecagem', { simuladoId: c.simuladoId, kitId: x.kitId, r: resp[x.kitId].r, c: resp[x.kitId].c }).catch(function () { });
+    })).then(function () { return call('enviarChecagem', { simuladoId: c.simuladoId }); }).then(function (c2) {
+      try { localStorage.removeItem(chave); } catch (e) { }
+      toast(porTempo ? 'O tempo acabou: suas respostas foram enviadas.' : 'Checagem enviada.');
+      resultadoChecagem(m, c2);
+    }).catch(function (e) { enviando = false; m.innerHTML = caixaErro(e); });
+  };
+  desenhar();
+  CK_RELOGIO = setInterval(function () {
+    var el = $('#ck-tempo');
+    if (!el) return pararRelogioCk(); // saiu da tela: o tempo continua contando no servidor
+    var rest = (fim - Date.now()) / 1000;
+    el.textContent = minSeg(rest);
+    $('#ck-rel').classList.toggle('fim', rest <= 60);
+    if (rest <= 0) enviar(true);
+  }, 1000);
+}
+
+/** Depois de enviar: quantas acertou e a letra certa de cada uma */
+function resultadoChecagem(m, c) {
+  var r = c.resultado || { certas: 0, total: 0, itens: [] }, erradas = r.itens.filter(function (x) { return !x.ok; }).length;
+  m.innerHTML = '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.titulo, 'Você acertou', r.certas + ' de ' + r.total) +
+    '<p style="margin-top:0">' + (erradas ? 'Errar aqui também é informação: ' + (erradas === 1 ? 'a questão de correção desse erro volta' : 'as questões de correção desses erros voltam') +
+      ' para você refazer, com as missões de estudo.' : 'Muito bem: você resolveu todas sozinho.') +
+    (c.rodada2 ? ' As missões e as questões de correção da próxima rodada já estão no seu Painel.' : '') + '</p>' +
+    '<button class="btn pri" id="ck-painel" style="flex:none;margin-bottom:8px">Ir para o Painel</button>' +
+    '<div class="cx-lista">' + r.itens.map(function (x, i) {
+      var t = !x.r ? tag({ B: ['Em branco', ''] }, 'B') : x.ok ? tag({ S: ['Acertou (' + x.r + ')', 'verde'] }, 'S') : tag({ N: ['Errou (' + x.r + ')', 'ambar'] }, 'N');
+      return '<div class="cx-item' + (x.ok ? ' feita' : '') + '"><div class="cx-num">' + (i < 9 ? '0' : '') + (i + 1) + '</div><div><div class="cx-cab"><span class="cx-mat">' + esc(x.disciplina) + '</span><b>' + esc(x.conteudo) + '</b></div>' +
+        '<div class="cx-acoes">' + t + '<span class="mut peq">Resposta certa: <b>' + esc(x.gabarito) + '</b>' + (CERTEZAS[x.c] ? ' · você disse: ' + CERTEZAS[x.c].toLowerCase() : '') + '</span></div></div></div>';
+    }).join('') + '</div></div>';
+  $('#ck-painel', m).onclick = function () { ir('missoes', { aba: 'exercicios' }); };
+}
+
+// ---------------------------------------------------------------- painel do piloto (coordenação)
+var SIT_CK_ADM = { SEM_CARTAO: ['Sem cartão', ''], FORA: ['Fora (0 ou 1 erro)', ''], SEM_ITENS: ['Sem gêmeas', ''], FECHADA: ['Aguardando', ''], NAO_COMECOU: ['Não começou', 'ambar'],
+  FAZENDO: ['Fazendo', 'azul'], FEITA: ['Feita', 'verde'], FALTOU: ['Falta registrada', ''], NAO_FEZ: ['Não fez', 'verm'] };
+var MOTIVOS_FALTA = { FALTOU: 'Faltou à aula', CELULAR: 'Sem celular', OUTRO: 'Outro motivo' };
+
+VIEWS.piloto = function (m, p) {
+  carregando(m);
+  return call('painelPiloto', { simuladoId: p.id }).then(function (d) {
+    var base = d.simulados[0], cfg = d.config, prof = !!d.professor;
+    var nomeDia = function (s) { return d.simulados.length > 1 || s.dia ? (s.dia === '2' ? '2º dia' : '1º dia') : 'Checagem'; };
+    var titulo = String(base.titulo).replace(/\s*[·\-–—|,:]?\s*\(?\s*(\d\s*[ºo°]\s*dia|dia\s*\d)\s*\)?\s*$/i, '') || base.titulo;
+    var h = cabPag((prof ? 'Checagem em sala · ' : 'Piloto · ') + esc(titulo), d.simulados.map(function (s) { return esc(s.codigo) + (s.dia ? ' (' + s.dia + 'º dia)' : ''); }).join(' + ') + (prof ? '' : ' · uso interno da coordenação'));
+    // sorteio (só a coordenação)
+    if (!prof) h += '<div class="card"><h2>Sorteio dos erros em duas metades</h2>' +
+      '<p class="mut peq" style="margin-top:0">Com o sorteio ligado, quando o aluno envia o cartão, o MIRA divide os erros dele em duas metades, por código de erro e equilibradas por matéria. ' +
+      'Uma metade recebe missões e questões de correção na hora; a outra, a próxima rodada, só depois da checagem. Nota, gabarito e resolução saem para todos os erros. ' +
+      'Nenhum professor vê as metades. Vale para os dois dias do simulado.</p>' +
+      '<div class="linha" style="align-items:center">' + tag({ S: ['Sorteio ligado', 'verde'], N: ['Sorteio desligado', ''] }, d.sorteio ? 'S' : 'N') +
+      (d.cartoes ? '<span class="mut peq">' + d.cartoes + ' cartões enviados: o sorteio não muda mais.</span>'
+        : '<button class="btn' + (d.sorteio ? '' : ' pri') + '" id="pl-sorteio" style="flex:none">' + (d.sorteio ? 'Desligar o sorteio' : 'Ligar o sorteio') + '</button>') + '</div></div>';
+    if (d.sorteio) {
+      // checagem: uma para cada dia do simulado, aberta pelo professor em sala no dia combinado
+      h += '<div class="card"><h2>Checagem em sala</h2>' +
+        '<p class="mut peq" style="margin-top:0">Uma para cada dia do simulado, aberta pelo professor em sala no dia combinado, pelo celular e sem consulta. ' +
+        'Cada aluno recebe a própria lista com as gêmeas das questões que errou naquele dia, em ordem misturada, e faz quantas conseguir no tempo. O MIRA anota quanto tempo cada um levou.' +
+        (prof ? ' Abra quando a turma estiver pronta e encerre quando o tempo acabar.' : ' Quando o aluno envia, a próxima rodada daquele dia é liberada; ao encerrar, a de todos.') + '</p>' +
+        d.simulados.map(function (s) {
+          var ch = s.checagem || {};
+          var mx = ch.abertaEm ? Number(ch.maxGemeas) || 0 : cfg.maxGemeas;
+          var lim = (prof ? '' : (mx ? 'até ' + mx + ' gêmeas por aluno, ' : 'todas as gêmeas, ')) + (ch.abertaEm ? ch.minutos : cfg.minutos) + ' minutos';
+          return '<div class="linha" style="align-items:center;margin-top:10px"><b style="flex:none;min-width:64px">' + esc(nomeDia(s)) + '</b>' +
+            '<span style="flex:none">' + tag({ ABERTA: ['Aberta', 'azul'], ENCERRADA: ['Encerrada', 'verde'], '': ['Ainda não aberta', ''] }, ch.status || '') + '</span>' +
+            '<span class="mut peq">' + (ch.abertaEm ? 'Aberta em ' + esc(dataHoraBr(ch.abertaEm)) + (ch.encerradaEm ? ' · encerrada em ' + esc(dataHoraBr(ch.encerradaEm)) : '') + ' · ' : '') + esc(lim) + '</span>' +
+            (ch.status === 'ABERTA' ? '<button class="btn pri" data-ck="ENCERRAR" data-s="' + esc(s.id) + '" style="flex:none">Encerrar</button>'
+              : ch.status === 'ENCERRADA' ? '<button class="btn" data-ck="REABRIR" data-s="' + esc(s.id) + '" style="flex:none">Reabrir</button>'
+                : '<button class="btn pri" data-ck="ABRIR" data-s="' + esc(s.id) + '" style="flex:none">Abrir a checagem</button>') + '</div>';
+        }).join('') + '</div>';
+      // alunos: a situação em cada dia
+      var md = d.medida || {}, varios = d.simulados.length > 1;
+      h += '<div class="card"><h2>Alunos</h2>' + (d.alunos.length ? '<div class="rolagem"><table class="tab"><tr><th>Aluno</th><th>Turma</th>' +
+        d.simulados.map(function (s) { return '<th>' + (varios ? esc(nomeDia(s)) : 'Checagem') + '</th>'; }).join('') + '</tr>' +
+        d.alunos.map(function (a, i) {
+          return '<tr><td>' + esc(a.nome) + '</td><td>' + esc(a.turma) + '</td>' + a.dias.map(function (y, j) {
+            var sit = y.situacao;
+            return '<td>' + tag(SIT_CK_ADM, sit) +
+              (sit === 'FEITA' || sit === 'FAZENDO' ? ' <span class="mut peq">' + y.respondidas + ' de ' + y.n + (y.segundos !== null && y.segundos !== undefined ? ' em ' + Math.max(1, Math.round(y.segundos / 60)) + ' min' : '') + '</span>' : '') +
+              (y.falta ? ' <span class="mut peq">' + esc(MOTIVOS_FALTA[y.falta.motivo] || '') + (y.falta.obs ? ': ' + esc(y.falta.obs) : '') + '</span>' : '') +
+              (sit === 'FALTOU' ? ' <button class="btn peq" data-tirar="' + i + '|' + j + '">Apagar falta</button>'
+                : ['NAO_COMECOU', 'FECHADA', 'NAO_FEZ'].indexOf(sit) >= 0 ? ' <button class="btn peq" data-falta="' + i + '|' + j + '">Registrar falta</button>' : '') + '</td>';
+          }).join('') + '</tr>';
+        }).join('') + '</table></div>' : '<p class="mut" style="margin:0">Nenhum cartão enviado ainda.</p>') + '</div>';
+    }
+    if (d.sorteio && !prof) {
+      // medida
+      var pct = function (a, t) { return t ? num(100 * a / t) + '%' : '—'; };
+      h += '<div class="card"><h2>A missão corrige o erro?</h2>' +
+        '<p class="mut peq" style="margin-top:0">Para cada aluno, o acerto nas gêmeas da metade que estudou primeiro menos o acerto na metade da próxima rodada. ' +
+        'Junta as checagens dos dois dias. Entra quem fez a checagem e teve gêmeas das duas metades. É um piloto: leia sempre com o número de alunos e o intervalo.</p>' +
+        '<div class="grade"><div class="kpi"><small>Fizeram o simulado</small><b>' + (md.fizeram || 0) + '</b></div>' +
+        '<div class="kpi"><small>Entraram na conta</small><b>' + (md.entraram || 0) + '</b></div>' +
+        '<div class="kpi"><small>Diferença média</small><b>' + (md.diferenca ? (md.diferenca.media > 0 ? '+' : '') + num(md.diferenca.media) + ' pontos' : '—') + '</b>' +
+        (md.diferenca && md.diferenca.de !== null ? '<span class="mut peq">intervalo de 95%: ' + num(md.diferenca.de) + ' a ' + num(md.diferenca.ate) + '</span>' : '') + '</div></div>' +
+        '<ul class="peq" style="margin:12px 0 0;padding-left:18px">' +
+        '<li>Fora do ciclo (0 ou 1 erro): ' + (md.fora || 0) + ' · sem gêmeas aprovadas: ' + (md.semItens || 0) + '</li>' +
+        '<li>Checagens feitas: ' + (md.checagens || 0) + ' · falta registrada: ' + (md.faltaram || 0) + ' · não fizeram até o encerramento: ' + (md.naoFizeram || 0) + (md.fazendo ? ' · fazendo agora: ' + md.fazendo : '') + '</li>' +
+        (md.checagens ? '<li>Em média, cada aluno respondeu ' + num(md.respondidas / md.checagens) + ' das ' + num(md.gemeasNaLista / md.checagens) + ' gêmeas da lista' +
+          (md.comTempo ? ', em ' + num(md.segundos / md.comTempo / 60) + ' minutos' : '') + '.</li>' : '') +
+        '<li>Metade estudada primeiro: ' + pct((md.acertos || {})[1], (md.itens || {})[1]) + ' de acerto em ' + ((md.itens || {})[1] || 0) + ' gêmeas (' + ((md.brancos || {})[1] || 0) + ' em branco)</li>' +
+        '<li>Próxima rodada: ' + pct((md.acertos || {})[2], (md.itens || {})[2]) + ' de acerto em ' + ((md.itens || {})[2] || 0) + ' gêmeas (' + ((md.brancos || {})[2] || 0) + ' em branco)</li></ul>' +
+        '<div style="margin-top:12px"><button class="btn" id="pl-dados" style="flex:none">Baixar os dados da checagem (sem nomes)</button></div></div>';
+      // pesquisa rápida
+      var rp = d.rapida || {};
+      h += '<div class="card"><h2>Pesquisa rápida</h2>' +
+        '<p class="mut peq" style="margin-top:0">Quantas vezes o aluno escolheu o raciocínio previsto para a letra que marcou. Dos ' + (rp.sorteadas || 0) + ' erros perguntados, ' +
+        (rp.respondidas || 0) + ' tiveram resposta e ' + (rp.pulos || 0) + ' foram pulados. Um código só vale como sustentado quando isso se repete em pelo menos 3 questões diferentes.</p>' +
+        ((rp.porCodigo || []).length ? '<div class="rolagem"><table class="tab"><tr><th>Código</th><th>Raciocínio</th><th class="num">Respostas</th><th class="num">Escolheram o previsto</th><th class="num">Questões</th></tr>' +
+          rp.porCodigo.map(function (x) {
+            return '<tr><td>' + esc(x.codigo) + '</td><td class="peq">' + esc(x.descricao) + '</td><td class="num">' + x.respostas + '</td><td class="num">' + x.previsto + ' de ' + x.respostas + '</td><td class="num">' + x.questoes + '</td></tr>';
+          }).join('') + '</table></div>' : '<p class="mut" style="margin:0">Nenhuma resposta ainda.</p>') + '</div>';
+    }
+    // regras gerais (só a coordenação)
+    if (!prof) h += '<div class="card"><h2>Regras do piloto</h2><p class="mut peq" style="margin-top:0">Valem para as checagens que ainda vão abrir (cada checagem guarda as regras do dia em que abriu). ' +
+      'Com 0, o aluno recebe todas as gêmeas e faz quantas conseguir no tempo. Não mude as regras no meio do ano.</p>' +
+      '<div class="linha"><label class="campo"><span>Gêmeas por aluno (0 = todas)</span><input type="number" id="pl-max" min="0" max="60" value="' + cfg.maxGemeas + '"></label>' +
+      '<label class="campo"><span>Tempo de cada checagem (minutos)</span><input type="number" id="pl-min" min="5" max="120" value="' + cfg.minutos + '"></label></div>' +
+      '<label class="origem-op" style="margin:4px 0 12px"><input type="checkbox" id="pl-teste"' + (cfg.testeDepois ? ' checked' : '') + '> ' +
+      'Depois da checagem, abrir o teste final em casa com as gêmeas que não entraram nela</label>' +
+      '<button class="btn" id="pl-cfg" style="flex:none">Salvar as regras</button></div>';
+    m.innerHTML = h;
+    var recarregar = function () { ir('piloto', p, 'voltar'); };
+    if ($('#pl-sorteio')) $('#pl-sorteio').onclick = function () {
+      var b = this, ligar = !d.sorteio;
+      confirmar(ligar ? 'Ligar o sorteio neste simulado (os dois dias)? Depois do primeiro cartão, não dá para desligar.' : 'Desligar o sorteio neste simulado?', ligar ? 'Ligar' : 'Desligar').then(function () {
+        return ocupado(b, 'Salvando…', function () { return call('pilotoSimulado', { simuladoId: base.id, sorteio: ligar }); }).then(function () { toast(ligar ? 'Sorteio ligado.' : 'Sorteio desligado.'); recarregar(); });
+      });
+    };
+    $$('[data-ck]', m).forEach(function (b) {
+      b.onclick = function () {
+        var a = b.getAttribute('data-ck');
+        var sid = b.getAttribute('data-s'), s = d.simulados.filter(function (x) { return x.id === sid; })[0] || base, qual = varios || s.dia ? ' do ' + nomeDia(s) : '';
+        var txt = a === 'ABRIR' ? 'Abrir a checagem' + qual + '? Os alunos poderão começar pelo celular assim que você avisar em sala.'
+          : a === 'ENCERRAR' ? 'Encerrar a checagem' + qual + '? Quem não fez fica sem medida neste dia, e a próxima rodada é liberada para todos.' : 'Reabrir a checagem' + qual + '?';
+        confirmar(txt, a === 'ABRIR' ? 'Abrir' : a === 'ENCERRAR' ? 'Encerrar' : 'Reabrir').then(function () {
+          return ocupado(b, 'Salvando…', function () { return call('checagemSimulado', { simuladoId: sid, acao: a }); }).then(function (r) {
+            toast(a === 'ENCERRAR' ? 'Checagem encerrada.' + (r.liberados ? ' Próxima rodada liberada.' : '') : 'Checagem aberta.');
+            recarregar();
+          });
+        });
+      };
+    });
+    $$('[data-falta]', m).forEach(function (b) {
+      b.onclick = function () {
+        var ij = b.getAttribute('data-falta').split('|'), a = d.alunos[+ij[0]], s = d.simulados[+ij[1]];
+        var mf = modal(topoModal('Falta na checagem' + (varios ? ' · ' + nomeDia(s) : '')) + '<p style="margin-top:0">' + esc(a.nome) + ' fica sem medida nesta checagem. A próxima rodada dele chega quando a checagem for encerrada.</p>' +
+          '<label class="campo"><span>Motivo</span><select id="pf-mot">' + Object.keys(MOTIVOS_FALTA).map(function (k) { return '<option value="' + k + '">' + MOTIVOS_FALTA[k] + '</option>'; }).join('') + '</select></label>' +
+          '<label class="campo"><span>Observação (opcional)</span><input id="pf-obs" maxlength="200"></label>' +
+          '<div class="linha" style="justify-content:flex-end"><button class="btn fechar" style="flex:none">Cancelar</button><button class="btn pri" id="pf-ok" style="flex:none">Registrar</button></div>');
+        $('#pf-ok', mf.el).onclick = function () {
+          ocupado(this, 'Salvando…', function () { return call('faltaChecagem', { simuladoId: s.id, alunoId: a.id, motivo: $('#pf-mot', mf.el).value, obs: $('#pf-obs', mf.el).value }); })
+            .then(function () { mf.fechar(); toast('Falta registrada.'); recarregar(); });
+        };
+      };
+    });
+    $$('[data-tirar]', m).forEach(function (b) {
+      b.onclick = function () {
+        var ij = b.getAttribute('data-tirar').split('|'), a = d.alunos[+ij[0]], s = d.simulados[+ij[1]];
+        ocupado(b, 'Salvando…', function () { return call('faltaChecagem', { simuladoId: s.id, alunoId: a.id, motivo: '' }); }).then(function () { toast('Falta apagada.'); recarregar(); });
+      };
+    });
+    if ($('#pl-dados')) $('#pl-dados').onclick = function () {
+      ocupado(this, 'Montando…', function () { return call('dadosPiloto', { simuladoId: base.id }); }).then(function (r) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['﻿' + r.csv], { type: 'text/csv;charset=utf-8' }));
+        a.download = r.nome; document.body.appendChild(a); a.click(); a.remove();
+        toast(r.linhas + ' linhas baixadas.');
+      });
+    };
+    if ($('#pl-cfg')) $('#pl-cfg').onclick = function () {
+      var b = this;
+      ocupado(b, 'Salvando…', function () { return call('configPiloto', { maxGemeas: Number($('#pl-max').value), minutos: Number($('#pl-min').value), testeDepois: $('#pl-teste').checked }); })
+        .then(function () { toast('Regras do piloto salvas.'); recarregar(); });
+    };
+  });
+};
 </script>
 
   <script>
