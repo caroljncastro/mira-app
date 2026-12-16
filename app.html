@@ -5349,7 +5349,8 @@ VIEWS.relatorio = function (m, p) {
         return '<div class="def"><h3>' + esc(x.conceito) + ' <span class="tag">' + esc(x.disciplina) + '</span> ' +
           '<span class="tag verm">' + x.ocorrencias + 'x</span></h3>' +
           '<div class="peq"><b>O que a alternativa marcada sugere:</b> ' + esc(x.erro) + '</div>' +
-          '<div class="peq"><b>O que fazer:</b> ' + esc(x.recomendacao) + '</div>' +
+          (x.rodada2 ? '<div class="peq"><b>O que fazer:</b> chega na próxima rodada, depois da checagem em sala.</div>'
+            : '<div class="peq"><b>O que fazer:</b> ' + esc(x.recomendacao) + '</div>') +
           '<div class="mut peq">Questões: ' + x.questoes.join(', ') + '</div></div>';
       }).join('') : '<div class="card vazio">Nenhuma alternativa errada foi marcada.' +
         (det.brancos ? ' Questões em branco não geram diagnóstico: veja as prioridades ao lado.' : '') + '</div>') + '</div>';
