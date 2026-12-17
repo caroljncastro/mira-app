@@ -565,6 +565,8 @@
   .ex-txt b { font-size: 16px; }
   .ex-txt small { font-size: 13px; color: var(--n-500); }
   .ex-linha .tag { flex: none; }
+  .ex-tags { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 45%; }
+  @media (max-width: 520px) { .ex-linha:has(.ex-tags) { flex-wrap: wrap; } .ex-tags { order: 3; flex-basis: 100%; max-width: none; justify-content: flex-start; } }
   .ex-seta { flex: none; width: 9px; height: 9px; border-right: 2px solid var(--marca-700); border-top: 2px solid var(--marca-700); transform: rotate(45deg); margin-right: 6px; }
   .cx-olho { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .16em;
     text-transform: uppercase; color: var(--marca-600); }
@@ -618,6 +620,10 @@
   .w-gab { display: flex; gap: 6px; flex-wrap: wrap; }
   .w-item { border: 1px solid var(--n-200); border-radius: var(--r-ctl); padding: 10px 14px 12px; margin: 0 0 12px; }
   .w-item legend { padding: 0 6px; font-weight: 700; color: var(--marca-700); }
+  .w-extra { margin: 4px 0 8px; }
+  .w-extra > summary { cursor: pointer; color: var(--marca-700); font-weight: 700; font-size: 14px; padding: 4px 0; }
+  .w-mis { margin-top: 8px; }
+  .w-mis ul { margin: 4px 0 0; padding-left: 20px; }
   .w-turmas { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 6px 0; }
   .w-chk { display: inline-flex; align-items: center; gap: 6px; }
   .w-lanc { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--n-200); }
@@ -1807,7 +1813,7 @@ function sair(expirou) {
 // ---------------------------------------------------------------- casca
 var MENUS = {
   ADM: [['painel', 'Início'], ['questoes', 'Banco de questões'], ['simulados', 'Simulados'], ['semanal', 'Avaliação semanal'], ['resultados', 'Resultados'],
-    ['estrategias', 'Estratégias de estudo'], ['turmas', 'Mapa da turma'], ['usuarios', 'Usuários'], ['config', 'Configurações'], ['conta', 'Minha conta']],
+    ['estrategias', 'Estratégias de estudo'], ['turmas', 'Mapa da turma'], ['tutoria', 'Tutoria'], ['usuarios', 'Usuários'], ['config', 'Configurações'], ['conta', 'Minha conta']],
   PROFESSOR: [['painel', 'Início'], ['questoes', 'Minhas questões'], ['simulados', 'Simulados'], ['semanal', 'Avaliação semanal'], ['turmas', 'Mapa da turma'],
     ['resultados', 'Resultados'], ['estrategias', 'Estratégias de estudo'], ['conta', 'Minha conta']],
   ALUNO: [['painel', 'Início'], ['missoes', 'Painel'], ['edital', 'Edital'], ['meus', 'Simulados'], ['conta', 'Conta']]
@@ -1816,7 +1822,7 @@ var MENUS = {
 var ICONE_ROTA = {
   painel: 'painel', questoes: 'biblioteca', simulados: 'avaliacao', resultados: 'resultados', turmas: 'turmas',
   usuarios: 'alunos', config: 'ajustes', conta: 'perfil', meus: 'avaliacao', meusres: 'evolucao',
-  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo'
+  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo', tutoria: 'ajuda'
 };
 function iniciais(nome) {
   var p = String(nome || '').trim().split(/\s+/);
@@ -2106,7 +2112,7 @@ function ir(rota, params, modo) {
   $('#menu').innerHTML = '<img class="menu-logo" src="' + LOGO_EMBLEMA_BRANCO + '" alt="MIRA">' +
     (MENU_PERFIL[S.user.perfil] ? '<span class="menu-perfil">' + MENU_PERFIL[S.user.perfil] + '</span>' : '') + menu.map(function (m) {
     var ativo = m[0] === rota || ((rota === 'temas' || rota === 'kit' || rota === 'catalogo') && m[0] === 'questoes') || (rota === 'relatorio' && (m[0] === 'resultados' || (S.user.perfil === 'ALUNO' && m[0] === 'meus'))) ||
-      (rota === 'enviar' && (m[0] === 'meus' || m[0] === 'simulados'));
+      (rota === 'enviar' && (m[0] === 'meus' || m[0] === 'simulados')) || (rota === 'tutorado' && m[0] === 'tutoria');
     var ic = m[0] === 'painel' ? 'inicio' : ICONE_ROTA[m[0]];
     return '<button data-r="' + m[0] + '" class="' + (ativo ? 'ativo' : '') + '">' + icone(ic) + '<span>' + esc(m[1]) + '</span></button>';
   }).join('');
@@ -2123,6 +2129,11 @@ function ir(rota, params, modo) {
 function menuDoUsuario() {
   var menu = MENUS[S.user.perfil];
   if (S.user.perfil === 'ALUNO' && S.user.semanal) menu = [menu[0], ['semanal', 'Semana']].concat(menu.slice(1));
+  // professor com tutorados: Tutoria logo depois do Mapa da turma
+  if (S.user.perfil === 'PROFESSOR' && S.user.tutoria) {
+    var i = menu.map(function (x) { return x[0]; }).indexOf('turmas') + 1;
+    menu = menu.slice(0, i).concat([['tutoria', 'Tutoria']], menu.slice(i));
+  }
   return menu;
 }
 
@@ -2352,8 +2363,10 @@ VIEWS.painelProf = function (m) {
       }).join('') : '<p class="mut peq ini-txt">Ainda não há simulado corrigido nas suas turmas.</p>') +
       '<button class="btn" data-ir="turmas">Abrir o mapa da turma</button></div>';
     h += '<div class="grade-2 ini-cards">' + cardQ + cardT + '</div>';
+    h += '<div class="card" id="pp-escada"></div>'; // alunos na escada (some quando não há ninguém)
     m.innerHTML = h;
     ligarIr(m);
+    cardEscada($('#pp-escada', m), {}, true);
     if ($('#pp-res', m)) $('#pp-res', m).onclick = function () { ir('resultados', { simuladoId: rs[0].simuladoId }); };
     if ($('#pp-analise', m)) $('#pp-analise', m).onclick = function () { ir('questoes', { status: 'ANALISE_PROF' }); };
   });
@@ -5312,6 +5325,7 @@ VIEWS.relatorio = function (m, p) {
     h += notaDestaque(c ? c.notaFinal || 0 : det.nota, c ? 'nota final' : d.recorte ? 'em ' + d.recorte.join(' e ') : 'aproveitamento', nums, tagsRes);
     h += proximoPasso(det.porDisciplina, d.estrategias, aluno);
     h += aluno ? cardComoFoi(d) : cardComoFoiProfessor(d);
+    h += cardConversas(d, aluno);
     h += '<div class="card" id="rel-disc"><h2>Por disciplina</h2>' +
       det.porDisciplina.map(function (x) { return barra(x.disciplina, x.pct, x.acertos + '/' + x.total); }).join('') + '</div>';
 
@@ -5456,6 +5470,23 @@ function rotinaTxt(r) {
   return r ? '<p class="mut peq" style="margin:0 0 8px">Tempo de estudo declarado: <b>' + String(r.horas).replace('.', ',') + ' h por semana</b> (' +
     r.dias.map(function (x) { return ['', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'][x]; }).join(', ') + '). As missões dele seguem esse tempo.</p>' : '';
 }
+/** Conversas sobre os erros (tutoria e professor) e a escada. Aluno: só a data e o resultado. */
+function cardConversas(d, aluno) {
+  var cs = d.conversas || [], es = d.escada || [];
+  if (aluno) return cs.length ? '<div class="card" id="rel-conv"><h2>Conversas sobre seus erros</h2><ul class="peq" style="margin:0;padding-left:18px">' + cs.map(function (c) {
+    return '<li>Conversa em ' + esc(dataBr(c.em)) + ' (questão ' + esc(String(c.n)) + ', ' + esc(c.disciplina) + '): ' + esc(c.resultado) + '.</li>';
+  }).join('') + '</ul></div>' : '';
+  if (!d.podeConversar) return '';
+  return '<div class="card nao-imprimir" id="rel-conv"><div class="linha" style="align-items:center"><h2 style="margin:0;flex:1">Conversa e escada</h2>' +
+    '<button class="btn" style="flex:none" onclick="ir(\'tutorado\', { alunoId: \'' + esc(d.aluno.id) + '\', resultadoId: \'' + esc(d.resultado.id) + '\' })">Conversar sobre um erro</button></div>' +
+    (es.length ? '<p class="peq" style="margin:10px 0 4px"><b>Escada:</b></p><ul class="peq" style="margin:0;padding-left:18px">' + es.map(function (e) {
+      return '<li>' + esc(e.disciplina) + ': ' + esc(e.descricao || e.codigo) + ' · degrau ' + e.degrau + ' (' + esc(e.rotulo.toLowerCase()) + '), ' + e.falhas.length + ' falhas</li>';
+    }).join('') + '</ul>' : '') +
+    (cs.length ? '<p class="peq" style="margin:10px 0 4px"><b>Conversas registradas neste simulado:</b></p><ul class="peq" style="margin:0;padding-left:18px">' + cs.map(function (c) {
+      return '<li>Questão ' + esc(String(c.nv)) + ' · ' + esc(c.causaRotulo) + (c.texto ? ': "' + esc(c.texto) + '"' : '') + ' <span class="mut">(' + esc(dataBr(String(c.em).slice(0, 10))) + (c.por ? ', ' + esc(c.por) : '') + ')</span></li>';
+    }).join('') + '</ul>' : (es.length ? '' : '<p class="mut peq" style="margin:8px 0 0">Nenhuma conversa registrada neste simulado. O erro previsto de cada questão fica fechado até você registrar.</p>')) + '</div>';
+}
+
 function cardComoFoiProfessor(d) {
   var p = d.pesquisa;
   if (!p) return '<div class="card" id="rel-pesq"><h2>Como foi a prova</h2>' + rotinaTxt(d.aluno.rotina) + '<p class="mut" style="margin:0">O aluno ainda não respondeu a pesquisa (ela é opcional).</p></div>';
@@ -6785,8 +6816,16 @@ VIEWS.painelAluno = function (m) {
 };
 
 /** Missões: placar (nível, meta da semana, estrelas, conquistas), disciplinas recolhidas e histórico */
+/** O tutor vê há quantos dias o aluno não abre o Painel: uma anotação por dia */
+function anotarVistoPainel() {
+  var hoje = hojeIso(0), k = 'mira_painel_' + S.user.id;
+  try { if (localStorage.getItem(k) === hoje) return; } catch (e) { }
+  call('vistoPainel', {}).then(function () { try { localStorage.setItem(k, hoje); } catch (e) { } }).catch(function () { });
+}
+
 VIEWS.missoes = function (m, p) {
   carregando(m);
+  anotarVistoPainel();
   var aba = p && p.aba === 'exercicios' ? 'exercicios' : 'missoes';
   return Promise.all([call('listarEstrategias', { status: 'APROVADA' }), call('resultados'), call('minhaCorrecao', {}).catch(function () { return []; })]).then(function (r) {
     var es = r[0], rs = r[1], gs = r[2] || [];
@@ -7440,7 +7479,7 @@ var SIT_W = {
 };
 var REGUA_W = { APRENDIDO: ['Foi bem', 'verde'], EM_PARTE: ['Em parte', 'ambar'], RETOMAR: ['Retomar', 'verm'], ANULADO: ['Anulado', ''] };
 var VEREDITO_W = {
-  SEGUIR: ['Pode seguir', 'A turma foi bem em todos os temas desta semana (70% ou mais de acerto).'],
+  SEGUIR: ['Pode seguir', 'A turma foi bem em todos os temas desta semana (60% ou mais de acerto).'],
   SEGUIR_REFORCANDO: ['Pode seguir, reforçando', 'Nenhum tema ficou para retomar, mas algum ficou só em parte: vale uma revisão rápida.'],
   RETOMAR: ['Retome antes de seguir', 'Pelo menos um tema ficou abaixo da régua. Veja quais e retome antes do conteúdo novo.'],
   SEM_RESPOSTAS: ['Ainda sem respostas', 'O relatório aparece quando os alunos responderem.']
@@ -7450,7 +7489,8 @@ var REGRA_PAS = 'Certo vale +1, errado vale −1 e em branco vale 0: um erro anu
 
 VIEWS.semanal = function (m, p) {
   p = p || {};
-  if (S.user.perfil === 'ALUNO') return p.id ? semanalAluno(m, p.id) : listaSemanalAluno(m);
+  if (S.user.perfil === 'ALUNO') return p.ck ? checagemSemanalAluno(m, p.ck) : p.id ? semanalAluno(m, p.id) : listaSemanalAluno(m);
+  if (p.ck) return painelChecagemSemanal(m, p);
   if (p.id) return relatorioSemanal(m, p);
   return listaSemanal(m, p);
 };
@@ -7461,16 +7501,18 @@ function minSeg(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) +
 
 // ---------------------------------------------------------------- coordenação e professor: lista
 function listaSemanal(m, p) {
-  var aba = p.aba === 'evolucao' ? 'evolucao' : 'lista';
+  var aba = p.aba === 'evolucao' || p.aba === 'checagens' ? p.aba : 'lista';
   m.innerHTML = cabPag('Avaliação semanal', 'Itens de Certo ou Errado sobre o conteúdo da semana, respondidos no celular, com a regra do PAS',
     '<button class="btn pri" id="w-nova">Nova avaliação</button>') +
     '<div class="abas" role="tablist"><button role="tab" data-aba="lista" class="' + (aba === 'lista' ? 'ativa' : '') + '">Avaliações</button>' +
+    '<button role="tab" data-aba="checagens" class="' + (aba === 'checagens' ? 'ativa' : '') + '">Checagem</button>' +
     '<button role="tab" data-aba="evolucao" class="' + (aba === 'evolucao' ? 'ativa' : '') + '">Evolução</button></div><div id="w-area"></div>';
   $$('[data-aba]', m).forEach(function (b) { b.onclick = function () { ir('semanal', { aba: b.getAttribute('data-aba') }, 'voltar'); }; });
   var area = $('#w-area'); carregando(area);
   return call('listarSemanais').then(function (r) {
     $('#w-nova').onclick = function () { formSemanal(null, r.turmas); };
     if (aba === 'evolucao') return evolucaoSemanal(area, p, r);
+    if (aba === 'checagens') return checagensSemanais(area, p);
     if (!r.avaliacoes.length) {
       area.innerHTML = '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma avaliação semanal ainda.' +
         '<p class="mut peq" style="margin:6px 0 0">Monte a primeira em Nova avaliação: uns 5 itens de Certo ou Errado sobre o que a turma viu na semana.</p></div>';
@@ -7482,7 +7524,8 @@ function listaSemanal(m, p) {
         : '<button class="btn pri" data-a="ver" data-i="' + i + '">Ver relatório</button>' +
           (s.status === 'ABERTA' ? '<button class="btn" data-a="encerrar" data-i="' + i + '">Encerrar</button>' : '<button class="btn" data-a="reabrir" data-i="' + i + '">Reabrir</button>') +
           '<button class="btn" data-a="editar" data-i="' + i + '">Gabarito e comentários</button>';
-      return '<div class="card"><div class="q-meta">' + tag(STATUS_W, s.status) + '<span class="tag azul">' + esc(s.disciplina) + '</span>' +
+      if (S.user.perfil === 'ADM' && s.status !== 'ENCERRADA') acoes += '<button class="btn" data-a="sorteio" data-i="' + i + '">' + (s.sorteio ? 'Tirar do sorteio' : 'Pôr no sorteio do piloto') + '</button>';
+      return '<div class="card"><div class="q-meta">' + tag(STATUS_W, s.status) + (s.sorteio ? '<span class="tag st azul">Sorteio do piloto</span>' : '') + '<span class="tag azul">' + esc(s.disciplina) + '</span>' +
         '<span class="tag">Turmas ' + esc(s.turmas) + '</span><span class="tag">' + s.itens.length + (s.itens.length === 1 ? ' item' : ' itens') + ' · ' + s.duracao + ' min</span></div>' +
         '<h2 class="meu-tit">' + esc(s.titulo) + '</h2><div class="meu-cod">' + dataBr(s.data) +
         (s.status !== 'RASCUNHO' ? ' · ' + s.respostas + ' de ' + s.alunos + ' responderam' : '') + '</div>' +
@@ -7493,6 +7536,10 @@ function listaSemanal(m, p) {
       b.onclick = function () {
         if (a === 'ver') return ir('semanal', { id: s.id });
         if (a === 'editar') return formSemanal(s, r.turmas);
+        if (a === 'sorteio') return confirmar(s.sorteio ? 'Tirar "' + s.titulo + '" do sorteio do piloto?'
+          : 'Pôr "' + s.titulo + '" no sorteio do piloto? Ao encerrar, os erros de cada aluno vão para dois lotes: o lote 1 recebe o comentário e as missões na hora; o lote 2, depois da checagem em sala. Os professores não veem os lotes.', s.sorteio ? 'Tirar' : 'Pôr no sorteio').then(function () {
+          return ocupado(b, 'Salvando…', function () { return call('pilotoSemanal', { id: s.id, sorteio: !s.sorteio }); }).then(function () { toast(s.sorteio ? 'Fora do sorteio.' : 'No sorteio do piloto.'); ir('semanal', p, 'voltar'); });
+        });
         if (a === 'excluir') return confirmar('Excluir "' + s.titulo + '"?', 'Excluir').then(function () {
           return ocupado(b, 'Excluindo…', function () { return call('excluirSemanal', { id: s.id }); }).then(function () { toast('Avaliação excluída.'); ir('semanal', p, 'voltar'); });
         });
@@ -7538,8 +7585,11 @@ function formSemanal(s, turmasConhecidas) {
     '<label class="campo"><span>Texto de apoio (opcional, aparece antes dos itens)</span><textarea id="w-base" rows="3"' + (trava ? ' disabled' : '') + '>' + esc(s ? s.textoBase : '') + '</textarea></label>' +
     '<div id="w-itens"></div>' + (trava ? '' : '<button type="button" class="btn" id="w-mais">Mais um item</button>') +
     '<p class="mut peq">' + esc(REGRA_PAS) + ' Fórmulas em LaTeX, entre cifrões ($v = \\Delta s / \\Delta t$).</p>' +
+    '<datalist id="w-cat"></datalist>' +
     '<div class="linha" style="justify-content:flex-end;flex-wrap:nowrap"><button type="button" class="btn fechar" style="flex:none">Cancelar</button>' +
     '<button type="submit" class="btn pri" style="flex:none">Salvar</button></div></form>', true);
+  ABERTOS_W = {};
+  carregarCatalogoW(md.el);
   var desenhar = function () {
     $('#w-itens', md.el).innerHTML = itens.map(function (it, i) {
       return '<fieldset class="w-item"><legend>Item ' + (i + 1) + '</legend>' +
@@ -7550,10 +7600,19 @@ function formSemanal(s, turmasConhecidas) {
         }).join('') + '</div></div>' +
         '<label class="campo"><span>Tema da semana</span><input type="text" maxlength="120" data-k="tema" data-i="' + i + '" value="' + esc(it.tema) + '" placeholder="Ex.: Leis de Newton"></label></div>' +
         '<label class="campo"><span>Comentário para o aluno (por que é certo ou errado)</span><textarea rows="2" data-k="comentario" data-i="' + i + '">' + esc(it.comentario) + '</textarea></label>' +
+        extrasItemSemanal(it, i) +
         (!trava && itens.length > 1 ? '<button type="button" class="btn peq disc" data-tirar="' + i + '">Tirar este item</button>' : '') + '</fieldset>';
     }).join('');
     $$('[data-k]', md.el).forEach(function (c) { c.oninput = function () { itens[+c.getAttribute('data-i')][c.getAttribute('data-k')] = c.value; }; });
     $$('[data-gab]', md.el).forEach(function (b) { b.onclick = function () { itens[+b.getAttribute('data-i')].gabarito = b.getAttribute('data-gab'); desenhar(); }; });
+    $$('[data-gk]', md.el).forEach(function (c) {
+      c.oninput = function () { var it = itens[+c.getAttribute('data-i')]; it.gemea = Object.assign({}, it.gemea || {}); it.gemea[c.getAttribute('data-gk')] = c.value; };
+    });
+    $$('[data-ggab]', md.el).forEach(function (b) {
+      b.onclick = function () { var it = itens[+b.getAttribute('data-i')]; it.gemea = Object.assign({}, it.gemea || {}); it.gemea.gabarito = b.getAttribute('data-ggab'); desenhar(); };
+    });
+    $$('[data-mis]', md.el).forEach(function (c) { c.oninput = function () { itens[+c.getAttribute('data-i')].missoes = c.value; }; });
+    $$('details.w-extra', md.el).forEach(function (d) { d.ontoggle = function () { ABERTOS_W[d.getAttribute('data-i')] = d.open; }; });
     $$('[data-tirar]', md.el).forEach(function (b) { b.onclick = function () { itens.splice(+b.getAttribute('data-tirar'), 1); desenhar(); }; });
   };
   desenhar();
@@ -7563,7 +7622,11 @@ function formSemanal(s, turmasConhecidas) {
     var tur = $('#w-tur-txt', md.el) ? $('#w-tur-txt', md.el).value : $$('.w-turmas input:checked', md.el).map(function (c) { return c.value; }).join(', ');
     var dados = { id: s ? s.id : '', titulo: $('#w-tit', md.el).value, data: $('#w-data', md.el).value, disciplina: $('#w-disc', md.el).value,
       duracao: $('#w-dur', md.el).value, turmas: tur, textoBase: $('#w-base', md.el).value,
-      itens: itens.filter(function (x) { return x.texto.trim() || x.gabarito; }) };
+      itens: itens.filter(function (x) { return x.texto.trim() || x.gabarito; }).map(function (x) {
+        var y = Object.assign({}, x);
+        if (y.gemea && !String(y.gemea.texto || '').trim() && !y.gemea.gabarito) delete y.gemea;
+        return y;
+      }) };
     ocupado($('button[type=submit]', md.el), 'Salvando…', function () { return call('salvarSemanal', dados); }).then(function () {
       md.fechar(); toast(s ? 'Avaliação atualizada.' : 'Avaliação salva como rascunho. Abra para os alunos quando for a hora.');
       ir('semanal', S.params, 'voltar');
@@ -7674,24 +7737,31 @@ function evolucaoSemanal(area, p, lista) {
 function listaSemanalAluno(m) {
   m.innerHTML = cabPag('Avaliação da semana', 'Itens de Certo ou Errado sobre o que você estudou na semana') + '<div id="w-area"></div>';
   var area = $('#w-area'); carregando(area);
-  return call('listarSemanais').then(function (ls) {
+  return Promise.all([call('listarSemanais'), call('minhasChecagensSemanais').catch(function () { return []; })]).then(function (rr) {
+    var ls = rr[0], cks = rr[1];
+    var topo = cks.map(function (c) {
+      return '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, c.situacao === 'FAZENDO' ? 'Em andamento' : 'Aberta agora', qtd(c.n, 'item', 'itens')) +
+        '<p style="margin-top:0">Itens de Certo ou Errado parecidos com os que você errou nas últimas semanas. Faça em sala, sem consulta, quando o professor avisar.</p>' +
+        '<button class="btn pri" data-ck="' + esc(c.id) + '" style="flex:none">' + (c.situacao === 'FAZENDO' ? 'Continuar' : 'Abrir a checagem') + '</button></div>';
+    }).join('');
     if (!ls.length) {
-      area.innerHTML = '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma avaliação por enquanto.' +
+      area.innerHTML = topo + '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma avaliação por enquanto.' +
         '<p class="mut peq" style="margin:6px 0 0">Ela aparece aqui quando o professor abrir a avaliação da semana.</p></div>';
       return;
     }
     var abertas = ls.filter(function (s) { return s.status === 'ABERTA' && s.situacao !== 'ENVIADA'; }).length;
-    area.innerHTML = '<div class="card cx">' + faixaCx('Avaliação da semana', abertas ? 'Para fazer' : 'Em dia', abertas ? String(abertas) : ls.length + (ls.length === 1 ? ' avaliação' : ' avaliações')) +
+    area.innerHTML = topo + '<div class="card cx">' + faixaCx('Avaliação da semana', abertas ? 'Para fazer' : 'Em dia', abertas ? String(abertas) : ls.length + (ls.length === 1 ? ' avaliação' : ' avaliações')) +
       '<div class="ex-lista">' + ls.map(function (s, i) {
         var sub = s.status === 'ENCERRADA'
           ? (s.resultado ? qtd(s.resultado.certos, 'certo', 'certos') + ', ' + qtd(s.resultado.erros, 'errado', 'errados') + ' · ' + pontosTxt(s.resultado.pontos) + (Math.abs(s.resultado.pontos) === 1 ? ' ponto' : ' pontos') : 'Você não fez')
           : s.situacao === 'ENVIADA' ? 'Enviada: a correção aparece quando o professor encerrar'
             : s.itens + ' itens · ' + s.duracao + ' minutos';
-        var t = s.status === 'ENCERRADA' ? (s.resultado ? '<span class="tag st azul">Correção</span>' : '') : tag(SIT_W, s.situacao);
+        var t = s.rapida ? '<span class="tag st ambar">Uma pergunta</span>' : s.status === 'ENCERRADA' ? (s.resultado ? '<span class="tag st azul">Correção</span>' : '') : tag(SIT_W, s.situacao);
         return '<button class="ex-linha" data-i="' + i + '"><span class="ex-txt"><b>' + esc(s.titulo) + '</b><small>' + esc(s.disciplina) + ' · ' + esc(sub) + '</small></span>' +
           t + '<span class="ex-seta"></span></button>';
       }).join('') + '</div></div>';
     $$('[data-i]', area).forEach(function (b) { b.onclick = function () { ir('semanal', { id: ls[+b.getAttribute('data-i')].id }); }; });
+    $$('[data-ck]', area).forEach(function (b) { b.onclick = function () { ir('semanal', { ck: b.getAttribute('data-ck') }); }; });
   });
 }
 
@@ -7704,6 +7774,7 @@ function semanalAluno(m, id) {
   return call('listarSemanais').then(function (ls) {
     var s = ls.filter(function (x) { return x.id === id; })[0];
     if (!s) throw new Error('Avaliação não encontrada.');
+    if (s.rapida) return rapidaSemanalAluno(m, s);
     if (s.status === 'ENCERRADA') return correcaoSemanalAluno(m, s);
     if (s.situacao === 'ENVIADA') {
       m.innerHTML = '<div class="card cx">' + faixaCx(s.disciplina + ' · ' + s.titulo, 'Respostas enviadas', s.itens + ' itens') +
@@ -7786,8 +7857,253 @@ function correcaoSemanalAluno(m, s) {
         return '<div class="cx-item"><div class="cx-num">' + (i < 9 ? '0' : '') + (i + 1) + '</div><div><div class="w-afirm">' + esc(it.texto) + '</div>' +
           '<div class="cx-cab" style="margin-top:6px">' + sit + '<span class="mut peq">Gabarito: <b>' + GAB_W[it.gabarito] + '</b>' +
           (it.marcada ? ' · você marcou ' + GAB_W[it.marcada] : '') + '</span>' + (it.tema ? '<span class="cx-mat">' + esc(it.tema) + '</span>' : '') + '</div>' +
-          (it.comentario ? '<p class="peq" style="margin:8px 0 0">' + esc(it.comentario) + '</p>' : '') + '</div></div>';
+          (it.comentario ? '<p class="peq" style="margin:8px 0 0">' + esc(it.comentario) + '</p>' : '') +
+          (it.aguarda ? '<p class="mut peq" style="margin:8px 0 0">O comentário e o que estudar deste item chegam depois da checagem em sala.</p>' : '') +
+          (it.missoes && it.missoes.length ? '<div class="w-mis"><b class="peq">Para estudar</b><ul>' + it.missoes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>' : '') +
+          '</div></div>';
       }).join('') + '</div></div>';
+  });
+}
+// ---------------------------------------------------------------- piloto do 2º ano (SemanalPiloto.gs)
+var ABERTOS_W = {};
+var CAT_W = null;
+/** Lista de códigos do catálogo para o campo "Código do erro" (carrega uma vez) */
+function carregarCatalogoW(el) {
+  var pinta = function () {
+    var dl = $('#w-cat', el);
+    if (dl && CAT_W) dl.innerHTML = CAT_W.map(function (x) { return '<option value="' + esc(x.codigo) + '">' + esc(x.descricao) + '</option>'; }).join('');
+  };
+  if (CAT_W) return pinta();
+  call('catalogoErros', {}).then(function (c) {
+    CAT_W = (c.codigos || []).filter(function (x) { return /^(FIS|T)\./.test(x.codigo); }).concat((c.codigos || []).filter(function (x) { return !/^(FIS|T)\./.test(x.codigo); }));
+    pinta();
+  }).catch(function () { });
+}
+
+/** No formulário: código do erro, missões e gêmea de um item (para o sorteio do piloto; podem ser escritos depois de aberta) */
+function extrasItemSemanal(it, i) {
+  var g = it.gemea || {}, ms = Array.isArray(it.missoes) ? it.missoes.join('\n') : (it.missoes || '');
+  var tem = it.codigo || ms || g.texto;
+  return '<details class="w-extra" data-i="' + i + '"' + (ABERTOS_W[i] ? ' open' : '') + '><summary>Código do erro, missões e gêmea' + (tem ? ' <span class="mut peq">(preenchido)</span>' : '') + '</summary>' +
+    '<p class="mut peq" style="margin:6px 0 8px">Para o sorteio do piloto: quem julgar errado abre este erro. Dá para escrever depois de aberta.</p>' +
+    '<label class="campo"><span>Código do erro (do catálogo)</span><input type="text" list="w-cat" data-k="codigo" data-i="' + i + '" value="' + esc(it.codigo || '') + '" placeholder="Ex.: FIS.CALORTEMP"></label>' +
+    '<label class="campo"><span>Missões, uma por linha (até 3, começando com verbo)</span><textarea rows="2" data-mis="1" data-i="' + i + '">' + esc(ms) + '</textarea></label>' +
+    '<label class="campo"><span>Gêmea: a mesma ideia, em outro contexto (vai para a checagem em sala)</span><textarea rows="2" data-gk="texto" data-i="' + i + '">' + esc(g.texto || '') + '</textarea></label>' +
+    '<div class="linha" style="align-items:flex-end"><div class="campo" style="flex:0 1 auto"><span>Gabarito da gêmea</span><div class="w-gab">' + ['C', 'E'].map(function (x) {
+      return '<button type="button" class="btn peq' + (g.gabarito === x ? ' pri' : '') + '" aria-pressed="' + (g.gabarito === x) + '" data-ggab="' + x + '" data-i="' + i + '">' + GAB_W[x] + '</button>';
+    }).join('') + '</div></div>' +
+    '<label class="campo"><span>Comentário da gêmea</span><input type="text" data-gk="comentario" data-i="' + i + '" value="' + esc(g.comentario || '') + '"></label></div></details>';
+}
+
+var SIT_CKW = { NAO_COMECOU: ['Não começou', 'ambar'], FAZENDO: ['Fazendo', 'azul'], FEITA: ['Feita', 'verde'], FALTOU: ['Falta', ''], SEM_ITENS: ['Sem itens', ''], NAO_FEZ: ['Não fez', ''] };
+var STATUS_CKW = { ABERTA: ['Aberta', 'verde'], ENCERRADA: ['Encerrada', 'azul'] };
+
+/** Aba Checagem em sala: turmas prontas para abrir e as checagens já abertas */
+function checagensSemanais(area, p) {
+  carregando(area);
+  return call('checagensSemanais').then(function (r) {
+    var prontas = r.prontas.length ? '<div class="card"><h2>Prontas para a checagem</h2><p class="mut peq" style="margin-top:0">A cada 2 semanas, em sala: ' +
+      '5 minutos a mais, até 6 itens por aluno, gêmeas dos erros das avaliações do sorteio.</p>' + r.prontas.map(function (x, i) {
+        return '<div class="ex-linha" style="cursor:default"><span class="ex-txt"><b>Turma ' + esc(x.turma) + ' · ' + esc(x.disciplina) + '</b><small>' + esc(x.semanais.join(' + ')) + '</small></span>' +
+          '<button class="btn pri peq" data-abrir="' + i + '" style="flex:none">Abrir agora</button></div>';
+      }).join('') + '</div>' : '';
+    area.innerHTML = prontas + (r.checagens.length ? '<div class="card"><h2>Checagens</h2>' + r.checagens.map(function (c, i) {
+      return '<button class="ex-linha" data-ver="' + i + '"><span class="ex-txt"><b>Turma ' + esc(c.turmas) + ' · ' + esc(c.titulo.replace(/^Checagem · /, '')) + '</b><small>' +
+        (c.abertaEm ? dataBr(c.abertaEm.slice(0, 10)) + ' · ' : '') + c.feitas + ' de ' + c.alunos + ' fizeram</small></span>' + tag(STATUS_CKW, c.status) + '<span class="ex-seta"></span></button>';
+    }).join('') + '</div>' : (prontas ? '' : '<div class="card vazio">' + icone('tarefas', 'ic-vazio') + 'Nenhuma checagem por enquanto.' +
+      '<p class="mut peq" style="margin:6px 0 0">Ela fica pronta quando uma avaliação do sorteio do piloto for encerrada.</p></div>'));
+    $$('[data-abrir]', area).forEach(function (b) {
+      var x = r.prontas[+b.getAttribute('data-abrir')];
+      b.onclick = function () {
+        confirmar('Abrir a checagem da turma ' + x.turma + ' agora? Os alunos têm 5 minutos, a partir de Começar, para responder no celular, sem consulta.', 'Abrir').then(function () {
+          return ocupado(b, 'Abrindo…', function () { return call('checagemSemanal', { op: 'ABRIR', turma: x.turma, disciplina: x.disciplina }); })
+            .then(function (c) { toast('Checagem aberta: avise a turma.'); ir('semanal', { ck: c.id }); });
+        });
+      };
+    });
+    $$('[data-ver]', area).forEach(function (b) { b.onclick = function () { ir('semanal', { ck: r.checagens[+b.getAttribute('data-ver')].id }); }; });
+  });
+}
+
+/** Acompanhar uma checagem: quem fez, faltas; a coordenação vê também a medida */
+function painelChecagemSemanal(m, p) {
+  carregando(m);
+  return call('painelChecagemSemanal', { id: p.ck }).then(function (d) {
+    var c = d.checagem, feitas = d.alunos.filter(function (a) { return a.situacao === 'FEITA'; }).length;
+    var med = d.medida, rap = d.rapida;
+    m.innerHTML = cabPag('Checagem em sala', 'Turma ' + esc(c.turmas) + ' · ' + esc(c.disciplina) + ' · ' + c.minutos + ' minutos, até ' + c.maxGemeas + ' itens',
+      c.status === 'ABERTA' ? '<button class="btn pri" id="ckw-enc">Encerrar</button>' : '<button class="btn" id="ckw-reab">Reabrir</button>') +
+      '<div class="card cx so-faixa">' + faixaCx(c.semanais.map(function (s) { return s.titulo; }).join(' + '), c.status === 'ABERTA' ? 'Aberta' : 'Encerrada', feitas + ' de ' + d.alunos.length) + '</div>' +
+      (med ? '<div class="card"><h2>Medida do piloto <span class="mut peq">(só a coordenação vê)</span></h2>' +
+        (med.diferenca ? '<p style="margin-top:0">Lote 1 − lote 2, em pontos de acerto por aluno: <b>' + num(med.diferenca.media) + '</b>' +
+          (med.diferenca.de !== null ? ' (intervalo de 95%: ' + num(med.diferenca.de) + ' a ' + num(med.diferenca.ate) + ')' : '') + ', com ' + qtd(med.entraram, 'aluno', 'alunos') + '.</p>'
+          : '<p style="margin-top:0">Ainda sem alunos com itens dos dois lotes.</p>') +
+        '<p class="mut peq">Acerto no lote 1: ' + med.acertos[1] + ' de ' + med.itens[1] + ' · lote 2: ' + med.acertos[2] + ' de ' + med.itens[2] +
+        ' · em branco: ' + (med.brancos[1] + med.brancos[2]) + (med.comTempo ? ' · tempo médio: ' + minSeg(med.segundos / med.comTempo) : '') +
+        '. No 2º ano o sorteio é exploratório: com poucos itens e 50% de chance no chute, só diferenças grandes aparecem.</p>' +
+        (rap && rap.sorteadas ? '<h3>Pesquisa rápida das semanas</h3><p class="mut peq" style="margin-top:0">' + rap.respondidas + ' respondidas, ' + rap.pulos + ' puladas, de ' + rap.sorteadas + '.</p>' +
+          rap.porCodigo.map(function (x) { return '<div class="peq"><b>' + esc(x.codigo) + '</b> ' + esc(x.descricao) + ': ' + x.previsto + ' de ' + x.respostas + ' escolheram o previsto (' + qtd(x.itens, 'item', 'itens') + ')</div>'; }).join('') : '') +
+        '<div class="meu-acoes" style="margin-top:10px"><button class="btn" id="ckw-dados">Baixar os dados (sem nomes)</button></div></div>' : '') +
+      '<div class="card"><h2>Alunos</h2><div class="rolagem"><table class="tab"><tr><th>Aluno</th><th>Situação</th><th>Itens</th><th>Tempo</th><th></th></tr>' +
+      d.alunos.map(function (a, i) {
+        var acao = a.situacao === 'FALTOU' ? '<button class="btn peq" data-tirar="' + i + '">Tirar a falta</button>'
+          : a.situacao === 'NAO_COMECOU' || a.situacao === 'NAO_FEZ' ? '<button class="btn peq" data-falta="' + i + '">Registrar falta</button>' : '';
+        return '<tr><td>' + esc(a.nome) + '</td><td>' + tag(SIT_CKW, a.situacao) + (a.falta ? ' <span class="mut peq">' + esc(MOTIVOS_FALTA[a.falta] || '') + '</span>' : '') + '</td>' +
+          '<td>' + (a.n ? (a.situacao === 'FEITA' || a.situacao === 'FAZENDO' ? a.respondidas + ' de ' : '') + a.n : '—') + '</td><td>' + (a.segundos !== null ? minSeg(a.segundos) : '—') + '</td><td>' + acao + '</td></tr>';
+      }).join('') + '</table></div></div>';
+    var recarregar = function () { ir('semanal', p, 'voltar'); };
+    if ($('#ckw-enc')) $('#ckw-enc').onclick = function () {
+      var b = this;
+      confirmar('Encerrar a checagem? Quem não fez não faz mais, e o lote 2 chega para todos.', 'Encerrar').then(function () {
+        return ocupado(b, 'Encerrando…', function () { return call('checagemSemanal', { op: 'ENCERRAR', id: c.id }); }).then(function () { toast('Checagem encerrada.'); recarregar(); });
+      });
+    };
+    if ($('#ckw-reab')) $('#ckw-reab').onclick = function () {
+      var b = this;
+      ocupado(b, 'Reabrindo…', function () { return call('checagemSemanal', { op: 'REABRIR', id: c.id }); }).then(function () { toast('Checagem reaberta.'); recarregar(); });
+    };
+    $$('[data-falta]', m).forEach(function (b) {
+      var a = d.alunos[+b.getAttribute('data-falta')];
+      b.onclick = function () {
+        var md = modal(topoModal('Falta na checagem · ' + a.nome) + '<div class="teste-alts">' + Object.keys(MOTIVOS_FALTA).map(function (k) {
+          return '<button class="btn" data-mot="' + k + '">' + esc(MOTIVOS_FALTA[k]) + '</button>';
+        }).join('') + '</div>', true);
+        $$('[data-mot]', md.el).forEach(function (x) {
+          x.onclick = function () {
+            ocupado(x, 'Salvando…', function () { return call('faltaChecagemSemanal', { id: c.id, alunoId: a.id, motivo: x.getAttribute('data-mot') }); })
+              .then(function () { md.fechar(); toast('Falta registrada.'); recarregar(); });
+          };
+        });
+      };
+    });
+    $$('[data-tirar]', m).forEach(function (b) {
+      var a = d.alunos[+b.getAttribute('data-tirar')];
+      b.onclick = function () { ocupado(b, 'Salvando…', function () { return call('faltaChecagemSemanal', { id: c.id, alunoId: a.id, remover: true }); }).then(function () { toast('Falta apagada.'); recarregar(); }); };
+    });
+    if ($('#ckw-dados')) $('#ckw-dados').onclick = function () {
+      ocupado(this, 'Montando…', function () { return call('dadosChecagemSemanal', { id: c.id }); }).then(function (r) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob(['\ufeff' + r.csv], { type: 'text/csv;charset=utf-8' }));
+        a.download = r.nome; document.body.appendChild(a); a.click(); a.remove();
+        toast(r.linhas + ' linhas baixadas.');
+      });
+    };
+  });
+}
+
+// ---------------------------------------------------------------- aluno: checagem em sala e pesquisa rápida
+function checagemSemanalAluno(m, id) {
+  pararRelogioW();
+  carregando(m);
+  return call('minhaChecagemSemanal', { id: id }).then(function (c) {
+    if (c.situacao === 'FAZENDO') return responderChecagemW(m, c);
+    if (c.situacao === 'FEITA') return resultadoChecagemW(m, c);
+    if (c.situacao === 'NAO_COMECOU') {
+      m.innerHTML = '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, 'Antes de começar', qtd(c.n, 'item', 'itens')) +
+        '<p style="margin-top:0">São itens de Certo ou Errado parecidos com os que você errou nas últimas semanas. Você terá <b>' + c.minutos + ' minutos</b>, contados a partir de Começar.</p>' +
+        '<p class="mut">Responda sozinho e sem consulta: é assim que a checagem mostra o que você já consegue fazer. Antes de cada item, diga quanta certeza tem.</p>' +
+        '<button class="btn pri" id="ckw-comecar">Começar</button></div>';
+      $('#ckw-comecar').onclick = function () { var b = this; ocupado(b, 'Abrindo…', function () { return call('comecarChecagemSemanal', { id: id }); }).then(function (x) { responderChecagemW(m, x); }); };
+      return;
+    }
+    m.innerHTML = '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, c.situacao === 'FALTOU' ? 'Falta registrada' : 'Fechada', '') +
+      '<p style="margin:0">' + (c.situacao === 'SEM_ITENS' ? 'Não há itens para você nesta checagem.' : c.situacao === 'FALTOU' ? 'O professor registrou que você não fez esta checagem.' : 'Esta checagem já foi encerrada.') + '</p></div>';
+  });
+}
+
+/** Um item por vez: certeza, depois Certo ou Errado; relógio no topo */
+function responderChecagemW(m, c) {
+  var resp = {}, i = 0, fim = Date.now() + c.restante * 1000, enviando = false;
+  c.itens.forEach(function (x) { resp[x.k] = { r: (c.marc[x.k] || {}).r || '', c: (c.marc[x.k] || {}).c || '' }; });
+  var salvar = function (x) {
+    call('responderChecagemSemanal', { id: c.id, k: x.k, r: resp[x.k].r, c: resp[x.k].c }).then(function (r) { if (r && r.fim) enviar(true); }).catch(function () { });
+  };
+  var desenhar = function () {
+    var x = c.itens[i], rr = resp[x.k], ultima = i === c.itens.length - 1;
+    m.innerHTML = '<div class="w-relogio" id="w-rel" role="timer" aria-live="off"><span>Checagem · item ' + (i + 1) + ' de ' + c.itens.length + '</span><b id="w-tempo">' + minSeg((fim - Date.now()) / 1000) + '</b></div>' +
+      '<div class="card"><div class="ck-nums" role="group" aria-label="Ir para o item">' + c.itens.map(function (y, k) {
+        var feita = resp[y.k].r;
+        return '<button class="btn peq' + (k === i ? ' pri' : '') + (feita ? ' ck-feita' : '') + '" data-ir-q="' + k + '" aria-label="Item ' + (k + 1) + (feita ? ', respondido' : '') + '">' + (k + 1) + '</button>';
+      }).join('') + '</div>' +
+      '<p class="mut peq" style="margin:10px 0 0">Antes de marcar: quanta certeza você tem?</p>' +
+      '<div class="teste-cert" role="group" aria-label="Quanta certeza você tem?">' + Object.keys(CERTEZAS).map(function (k) {
+        return '<button class="btn peq' + (rr.c === k ? ' pri' : '') + '" aria-pressed="' + (rr.c === k) + '" data-c="' + k + '">' + CERTEZAS[k] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="teste-q"><div class="w-afirm">' + esc(x.texto) + '</div>' +
+      '<div class="w-ce" role="group" aria-label="Certo ou Errado" style="margin-top:12px">' + [['C', 'Certo'], ['E', 'Errado']].map(function (o) {
+        var on = rr.r === o[0];
+        return '<button class="btn' + (on ? ' pri' : '') + '" aria-pressed="' + on + '" data-r="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div>' + (rr.r ? '<p class="mut peq" style="margin:8px 0 0">Para deixar em branco, toque de novo no que marcou.</p>' : '') + '</div>' +
+      '<div class="ck-pe">' + (i ? '<button class="btn" id="ck-ant" style="flex:none">Anterior</button>' : '<span></span>') +
+      (ultima ? '<button class="btn pri" id="ck-enviar" style="flex:none">Enviar a checagem</button>' : '<button class="btn pri" id="ck-prox" style="flex:none">Próximo</button>') + '</div></div>';
+    $$('[data-c]', m).forEach(function (b) { b.onclick = function () { var k = b.getAttribute('data-c'); rr.c = rr.c === k ? '' : k; salvar(x); desenhar(); }; });
+    $$('[data-r]', m).forEach(function (b) { b.onclick = function () { var v = b.getAttribute('data-r'); rr.r = rr.r === v ? '' : v; salvar(x); desenhar(); }; });
+    $$('[data-ir-q]', m).forEach(function (b) { b.onclick = function () { i = +b.getAttribute('data-ir-q'); desenhar(); }; });
+    if ($('#ck-ant', m)) $('#ck-ant', m).onclick = function () { i--; desenhar(); };
+    if ($('#ck-prox', m)) $('#ck-prox', m).onclick = function () { i++; desenhar(); };
+    if ($('#ck-enviar', m)) $('#ck-enviar', m).onclick = function () {
+      var brancos = c.itens.filter(function (y) { return !resp[y.k].r; }).length;
+      confirmar((brancos ? qtd(brancos, 'item ficou', 'itens ficaram') + ' em branco. ' : '') + 'Depois de enviar, não dá para mudar. Enviar a checagem?', 'Enviar').then(function () { enviar(false); });
+    };
+  };
+  var enviar = function (porTempo) {
+    if (enviando) return; enviando = true; pararRelogioW();
+    carregando(m, 'Enviando…');
+    Promise.all(c.itens.map(function (x) { return call('responderChecagemSemanal', { id: c.id, k: x.k, r: resp[x.k].r, c: resp[x.k].c }).catch(function () { }); }))
+      .then(function () { return call('enviarChecagemSemanal', { id: c.id }); })
+      .then(function () { return call('minhaChecagemSemanal', { id: c.id }); })
+      .then(function (c2) { toast(porTempo ? 'O tempo acabou: suas respostas foram enviadas.' : 'Checagem enviada.'); resultadoChecagemW(m, c2); })
+      .catch(function (e) { enviando = false; m.innerHTML = caixaErro(e); });
+  };
+  desenhar();
+  W_RELOGIO = setInterval(function () {
+    var el = $('#w-tempo');
+    if (!el) return pararRelogioW();
+    var rest = (fim - Date.now()) / 1000;
+    el.textContent = minSeg(rest);
+    $('#w-rel').classList.toggle('fim', rest <= 60);
+    if (rest <= 0) enviar(true);
+  }, 1000);
+}
+
+function resultadoChecagemW(m, c) {
+  var itens = c.itens || [];
+  m.innerHTML = '<div class="card cx">' + faixaCx('Checagem em sala · ' + c.disciplina, 'Você acertou', (c.certas || 0) + ' de ' + itens.length) +
+    '<p style="margin-top:0">Errar aqui também é informação: o comentário de cada item mostra onde está o tropeço. O que faltava das avaliações das últimas semanas já está na correção de cada uma.</p>' +
+    '<div class="cx-lista">' + itens.map(function (x, i) {
+      var t = !x.r ? '<span class="tag st">Em branco</span>' : x.ok ? '<span class="tag st verde">Acertou</span>' : '<span class="tag st ambar">Errou</span>';
+      return '<div class="cx-item' + (x.ok ? ' feita' : '') + '"><div class="cx-num">' + (i < 9 ? '0' : '') + (i + 1) + '</div><div><div class="w-afirm">' + esc(x.texto) + '</div>' +
+        '<div class="cx-cab" style="margin-top:6px">' + t + '<span class="mut peq">Gabarito: <b>' + GAB_W[x.gabarito] + '</b>' + (x.r ? ' · você marcou ' + GAB_W[x.r] : '') + '</span>' +
+        (x.tema ? '<span class="cx-mat">' + esc(x.tema) + '</span>' : '') + '</div>' +
+        (x.comentario ? '<p class="peq" style="margin:8px 0 0">' + esc(x.comentario) + '</p>' : '') + '</div></div>';
+    }).join('') + '</div></div>';
+}
+
+/** Depois do envio: uma pergunta rápida sobre um item errado (antes da correção) */
+function rapidaSemanalAluno(m, s) {
+  return call('minhaRapidaSemanal', { id: s.id }).then(function (x) {
+    if (!x.pendente) return correcaoSemanalAluno(m, s);
+    var guardar = function (op, obs, b) {
+      var p = call('responderRapidaSemanal', { id: s.id, op: op, obs: obs || '' });
+      (b ? ocupado(b, 'Guardando…', function () { return p; }) : p).then(function () { toast('Obrigado!'); ir('semanal', { id: s.id }, 'voltar'); });
+    };
+    m.innerHTML = '<div class="card cx">' + faixaCx(s.disciplina + ' · ' + s.titulo, 'Uma pergunta rápida', 'item ' + x.n) +
+      '<p style="margin-top:0">No item <b>' + x.n + '</b> você julgou <b>' + GAB_W[x.marcada] + '</b>:</p><div class="w-afirm" style="margin-bottom:10px">' + esc(x.texto) + '</div>' +
+      '<h3 class="rp-perg">O que mais se parece com o que você pensou?</h3>' +
+      '<div class="teste-alts rp-ops">' + x.opcoes.map(function (o) { return '<button class="btn" data-op="' + esc(o.id) + '">' + esc(o.texto) + '</button>'; }).join('') + '</div>' +
+      '<div id="rp-outro" hidden><label class="campo"><span>Quer contar? (opcional)</span><textarea id="rp-obs" rows="2" maxlength="300"></textarea></label>' +
+      '<button class="btn pri" id="rp-seguir" style="flex:none">Continuar</button></div>' +
+      '<div class="rp-pe"><span class="mut peq">Não há resposta certa: escolha o que mais lembra o seu raciocínio.</span>' +
+      '<button class="btn peq" id="rp-pular" style="flex:none">Pular</button></div></div>';
+    $$('[data-op]', m).forEach(function (b) {
+      b.onclick = function () {
+        var op = b.getAttribute('data-op');
+        if (op === 'OUTRO') { $('#rp-outro', m).hidden = false; $$('[data-op]', m).forEach(function (y) { y.classList.toggle('pri', y === b); }); $('#rp-obs', m).focus(); return; }
+        guardar(op, '', b);
+      };
+    });
+    $('#rp-seguir', m).onclick = function () { guardar('OUTRO', $('#rp-obs', m).value, this); };
+    $('#rp-pular', m).onclick = function () { guardar('PULOU', '', this); };
   });
 }
 </script>
@@ -8113,6 +8429,221 @@ VIEWS.piloto = function (m, p) {
       ocupado(b, 'Salvando…', function () { return call('configPiloto', { maxGemeas: Number($('#pl-max').value), minutos: Number($('#pl-min').value), testeDepois: $('#pl-teste').checked }); })
         .then(function () { toast('Regras do piloto salvas.'); recarregar(); });
     };
+  });
+};
+</script>
+
+  <script>
+// =====================================================================
+// TUTORIA, CONVERSAS E ESCADA (Tutoria.gs, Escada.gs; protocolo 2.2, seções 2.4, 4.4 e 11.1)
+// Professor tutor: os próprios tutorados (resumo primeiro; o detalhe ao abrir o aluno), o roteiro com 1 ou 2 erros
+// sorteados da matéria dele e o registro da conversa. O erro previsto fica fechado até registrar.
+// Coordenação: os grupos de tutoria (escolhe o tutor de cada aluno) e quem está há 14 dias sem abrir o Painel.
+// =====================================================================
+var SINAL_TUT = { CAIU: ['Caiu', 'verm'], EVOLUIU: ['Evoluiu', 'verde'], '': ['', ''] };
+var DEGRAU_TAG = { 1: ['Rever o diagnóstico', 'azul'], 2: ['Pré-requisito', 'ambar'], 3: ['Outro jeito', 'ambar'], 4: ['Professor', 'verm'] };
+
+function diasSemPainelTxt(d) {
+  if (d === null || d === undefined) return 'ainda não abriu o Painel';
+  return d === 0 ? 'abriu o Painel hoje' : d === 1 ? 'abriu o Painel ontem' : 'há ' + d + ' dias sem abrir o Painel';
+}
+
+function linhaTutorado(a) {
+  var u = a.ultimo;
+  return '<button class="ex-linha" data-al="' + esc(a.id) + '"><span class="ex-txt"><b>' + esc(a.nome) + '</b>' +
+    '<small>' + esc(a.turma) + ' · ' + esc(diasSemPainelTxt(a.diasSemPainel)) +
+    (u ? ' · ' + esc(u.simulado) + ': ' + num(u.pct) + '%' + (u.dif !== null && u.dif !== undefined ? ' (' + (u.dif > 0 ? '+' : '') + num(u.dif) + ')' : '') : ' · sem simulado') + '</small></span>' +
+    '<span class="ex-tags">' + (a.chamar ? tag({ S: ['Chamar', 'ambar'] }, 'S') : '') + (a.sinal ? tag(SINAL_TUT, a.sinal) : '') +
+    (a.escada ? tag({ S: ['Escada', 'azul'] }, 'S') : '') + (a.conversaPendente ? tag({ S: ['Conversa a fazer', ''] }, 'S') : '') + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
+}
+
+function ligarTutorados(m) {
+  $$('[data-al]', m).forEach(function (b) { b.onclick = function () { ir('tutorado', { alunoId: b.getAttribute('data-al') }); }; });
+}
+
+function resumoTutorados(alunos, regras) {
+  var chamar = alunos.filter(function (a) { return a.chamar; }), caiu = alunos.filter(function (a) { return a.sinal === 'CAIU'; }),
+    evoluiu = alunos.filter(function (a) { return a.sinal === 'EVOLUIU'; });
+  return '<div class="grade"><div class="kpi"><small>Tutorados</small><b>' + alunos.length + '</b></div>' +
+    '<div class="kpi"><small>' + regras.dias + ' dias ou mais sem abrir o Painel</small><b>' + chamar.length + '</b></div>' +
+    '<div class="kpi"><small>Caíram ' + regras.dif + ' pontos ou mais</small><b>' + caiu.length + '</b></div>' +
+    '<div class="kpi"><small>Subiram ' + regras.dif + ' pontos ou mais</small><b>' + evoluiu.length + '</b></div></div>';
+}
+
+VIEWS.tutoria = function (m, p) {
+  p = p || {};
+  carregando(m);
+  return call('tutoria', p.tutorId ? { tutorId: p.tutorId } : {}).then(function (d) {
+    var adm = S.user.perfil === 'ADM', h = '';
+    if (!adm || d.tutor) {
+      var t = d.tutor;
+      h += cabPag(adm ? 'Tutoria · ' + esc(t.nome) : 'Tutoria', adm ? 'Grupo de tutoria' + (t.disciplinas ? ' · ' + esc(t.disciplinas) : '')
+        : 'Seus tutorados. A conversa de cada simulado tem 10 minutos; o MIRA sugere 1 ou 2 erros da sua matéria, e você decide se usa.');
+      h += '<div class="card">' + resumoTutorados(d.alunos, d.regras) +
+        '<p class="mut peq" style="margin:10px 0 0">Quem está ' + d.regras.dias + ' dias ou mais sem abrir o Painel: chame para conversar. Com ' + d.regras.diasCoord +
+        ' dias, a coordenação também vê. "Caiu" e "Evoluiu" comparam o último simulado com o anterior do mesmo tipo.</p></div>';
+      h += '<div class="card"><h2>Alunos</h2>' + (d.alunos.length ? '<div class="ex-lista">' + d.alunos.map(linhaTutorado).join('') + '</div>'
+        : '<p class="mut" style="margin:0">' + (adm ? 'Nenhum aluno neste grupo ainda.' : 'A coordenação ainda não montou o seu grupo.') + '</p>') + '</div>';
+      if (adm) h += '<div class="card"><h2>Montar o grupo</h2><p class="mut peq" style="margin-top:0">Marque os alunos deste tutor. Cada aluno tem um tutor só: ' +
+        'marcar aqui tira o aluno do grupo em que ele estava.</p>' +
+        '<label class="campo"><span>Procurar</span><input type="text" id="tg-busca" placeholder="Nome ou turma"></label>' +
+        '<div class="rolagem" style="max-height:360px"><table class="tab"><tr><th></th><th>Aluno</th><th>Turma</th><th>Tutor atual</th></tr>' +
+        d.todos.map(function (a) {
+          return '<tr data-busca="' + esc((a.nome + ' ' + a.turma).toLowerCase()) + '"><td><input type="checkbox" class="tg-al" value="' + esc(a.id) + '"' + (a.tutor === t.id ? ' checked' : '') + '></td>' +
+            '<td>' + esc(a.nome) + '</td><td>' + esc(a.turma) + '</td><td class="peq">' + esc(a.tutor === t.id ? 'este tutor' : a.tutorNome || '—') + '</td></tr>';
+        }).join('') + '</table></div>' +
+        '<div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn pri" id="tg-salvar">Salvar o grupo</button></div></div>';
+      m.innerHTML = h;
+      ligarTutorados(m);
+      if (adm) {
+        $('#tg-busca').oninput = function () {
+          var q = this.value.toLowerCase().trim();
+          $$('tr[data-busca]', m).forEach(function (tr) { tr.hidden = q && tr.getAttribute('data-busca').indexOf(q) < 0; });
+        };
+        $('#tg-salvar').onclick = function () {
+          var ids = $$('.tg-al', m).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+          call('grupoTutoria', { tutorId: t.id, alunos: ids }).then(function (r) { toast('Grupo salvo: ' + r.alunos + ' aluno(s).'); ir('tutoria', { tutorId: t.id }, 'voltar'); })
+            .catch(function (e) { toast(msgErro(e), true); });
+        };
+      }
+      return;
+    }
+    // coordenação: os grupos
+    h += cabPag('Tutoria', 'Grupos de tutoria: cada aluno tem um tutor, que vê só os próprios tutorados.');
+    h += '<div class="card"><h2>Tutores</h2><p class="mut peq" style="margin-top:0">Abra um professor para montar o grupo dele.' +
+      (d.semTutor ? ' Há <b>' + d.semTutor + '</b> aluno(s) sem tutor.' : '') + '</p><div class="ex-lista">' +
+      d.tutores.map(function (t) {
+        return '<button class="ex-linha" data-tut="' + esc(t.id) + '"><span class="ex-txt"><b>' + esc(t.nome) + '</b><span class="mut peq">' + esc(t.disciplinas || 'todas as matérias') + '</span></span>' +
+          '<span class="ex-tags">' + (t.n ? tag({ S: [t.n + (t.n === 1 ? ' tutorado' : ' tutorados'), 'verde'] }, 'S') : tag({ S: ['Sem grupo', ''] }, 'S')) + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
+      }).join('') + '</div></div>';
+    h += '<div class="card"><h2>' + d.regras.diasCoord + ' dias ou mais sem abrir o Painel</h2>' +
+      (d.chamar.length ? '<p class="mut peq" style="margin-top:0">Pela regra do CAMIL, na segunda vez a coordenação também chama.</p><div class="ex-lista">' +
+        d.chamar.map(function (a) { var x = linhaTutorado(a); return a.tutor ? x.replace('</small></span>', ' · tutor: ' + esc(a.tutor) + '</small></span>') : x; }).join('') + '</div>'
+        : '<p class="mut" style="margin:0">Ninguém nesta situação.</p>') + '</div>';
+    h += '<div class="card" id="esc-adm"></div>';
+    m.innerHTML = h;
+    $$('[data-tut]', m).forEach(function (b) { b.onclick = function () { ir('tutoria', { tutorId: b.getAttribute('data-tut') }); }; });
+    ligarTutorados(m);
+    cardEscada($('#esc-adm'), {});
+  });
+};
+
+/** "Alunos na escada" (coordenação e professor): quem falhou mais de uma vez no mesmo erro */
+function cardEscada(alvo, filtro, soSeHouver) {
+  if (!alvo) return;
+  call('escada', filtro || {}).then(function (lista) {
+    if (!lista.length && soSeHouver) { alvo.remove(); return; }
+    // um aluno por linha; a lista já vem do degrau mais alto para o mais baixo
+    var porAluno = [], idx = {};
+    lista.forEach(function (e) { if (!idx[e.alunoId]) { idx[e.alunoId] = { itens: [] }; porAluno.push(idx[e.alunoId]); } idx[e.alunoId].itens.push(e); });
+    alvo.innerHTML = '<h2>Alunos na escada</h2><p class="mut peq" style="margin-top:0">Falharam mais de uma vez no mesmo erro (correção que voltou, gêmea, simulado seguinte). ' +
+      'A cada falha, o MIRA sobe um degrau: rever o diagnóstico, pré-requisito, outro jeito de estudar e, por último, a conversa com o professor. Não é rótulo do aluno: é sinal de que o caminho ainda não foi achado.</p>' +
+      (lista.length ? '<div class="ex-lista">' + porAluno.map(function (x, i) {
+        var e = x.itens[0], n = x.itens.length;
+        return '<button class="ex-linha" data-al="' + esc(e.alunoId) + '"' + (i >= 8 ? ' hidden data-mais' : '') + '><span class="ex-txt"><b>' + esc(e.nome) + '</b><small>' + esc(e.turma) + ' · ' + esc(e.disciplina) + ': ' +
+          esc(e.descricao || e.codigo) + (n > 1 ? ' e mais ' + (n - 1) + (n === 2 ? ' erro' : ' erros') : '') + '</small></span><span class="ex-tags">' + tag(DEGRAU_TAG, e.degrau) + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
+      }).join('') + '</div>' + (porAluno.length > 8 ? '<button class="btn peq" id="esc-mais" style="margin-top:10px">Mostrar os ' + porAluno.length + ' alunos</button>' : '')
+        : '<p class="mut" style="margin:0">Ninguém na escada.</p>');
+    var mais = $('#esc-mais', alvo);
+    if (mais) mais.onclick = function () { $$('[data-mais]', alvo).forEach(function (b) { b.hidden = false; }); mais.hidden = true; };
+    ligarTutorados(alvo);
+  }).catch(function () { alvo.remove(); });
+}
+
+function erroConversaHtml(e, i) {
+  var h = '<div class="card tut-erro"><div class="linha" style="align-items:center"><h2 style="margin:0;flex:1">Questão ' + esc(String(e.nv)) + ' · ' + esc(e.disciplina) + '</h2>' +
+    '<span style="flex:none">' + (e.conversa ? tag({ S: ['Conversa registrada', 'verde'] }, 'S') : e.sorteado ? tag({ S: ['Sorteada pelo MIRA', 'azul'] }, 'S') : '') + '</span></div>' +
+    '<p class="mut peq">' + esc(e.conteudo) + '</p>' + (e.pergunta ? '<p class="peq">' + esc(e.pergunta) + (e.pergunta.length >= 400 ? '…' : '') + '</p>' : '') +
+    '<p class="peq">Marcou <b>' + esc(e.marcada) + '</b>' + (e.alternativaMarcada ? ': ' + esc(e.alternativaMarcada) : '') + ' · a certa é <b>' + esc(e.correta) + '</b>.</p>';
+  if (e.fechado) {
+    h += '<p class="mut peq">O erro previsto fica fechado até você registrar a conversa: assim a sua escuta não é guiada pela hipótese.</p>' +
+      '<button class="btn pri" data-conv="' + i + '">Registrar a conversa</button>';
+  } else {
+    var c = e.conversa || {};
+    h += '<div class="aviso azul peq"><b>Você registrou:</b> ' + esc(c.causaRotulo) + (c.codigoOutro ? ' (' + esc(c.codigoOutro) + ')' : '') + (c.texto ? ' · "' + esc(c.texto) + '"' : '') +
+      ' <span class="mut">(' + esc(dataBr(String(c.em || '').slice(0, 10))) + (c.por ? ', ' + esc(c.por) : '') + ')</span></div>' +
+      '<p class="peq"><b>Erro previsto pela curadoria:</b> ' + esc(e.previsto && (e.previsto.descricao || e.previsto.erro) || 'sem diagnóstico cadastrado') +
+      (e.previsto && e.previsto.codigo ? ' <span class="mut">(' + esc(e.previsto.codigo) + ')</span>' : '') + '</p>' +
+      (e.rapida ? '<p class="peq"><b>Na pesquisa rápida o aluno escolheu:</b> ' + esc(e.rapida.texto) + (e.rapida.previsto ? ' (o previsto)' : '') + '</p>' : '') +
+      (c.meu ? '<button class="btn peq" data-apagar="' + esc(c.id) + '">Apagar este registro</button>' : '');
+  }
+  return h + '</div>';
+}
+
+function formConversa(e, d, depois) {
+  var opc = Object.keys(d.causas).map(function (k) { return '<label style="display:block;margin:4px 0"><input type="radio" name="cv-causa" value="' + k + '"> ' + esc(d.causas[k]) + '</label>'; }).join('');
+  var md = modal(topoModal('Conversa · questão ' + e.nv) + '<form id="cv">' +
+    '<div class="aviso azul peq"><b>Roteiro, nesta ordem:</b><ol style="margin:6px 0 0;padding-left:18px">' + d.roteiro.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol></div>' +
+    '<p class="peq" style="margin:10px 0 4px"><b>Anote primeiro o que o aluno disse.</b> O erro previsto aparece depois de salvar.</p>' +
+    '<label class="campo"><span>O que o aluno disse (curto; sem saúde, comportamento ou rótulo)</span><textarea id="cv-txt" maxlength="300" rows="3"></textarea></label>' +
+    '<div class="campo"><span>Causa encontrada</span>' + opc + '</div>' +
+    '<label class="campo" id="cv-cod-l" hidden><span>Qual erro do catálogo</span><select id="cv-cod"><option value="">Escolha…</option></select></label>' +
+    '<div class="linha"><label class="campo"><span>Ele já tinha visto a resolução?</span><select id="cv-viu"><option value="">Escolha…</option><option value="SIM">Sim</option><option value="NAO">Não</option></select></label>' +
+    '<label class="campo"><span>O roteiro foi seguido?</span><select id="cv-rot"><option value="">Escolha…</option>' +
+    Object.keys(d.roteiroSeguido).map(function (k) { return '<option value="' + k + '">' + esc(d.roteiroSeguido[k]) + '</option>'; }).join('') + '</select></label></div>' +
+    '<div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn fechar">Cancelar</button><button class="btn pri">Salvar a conversa</button></div></form>');
+  var catCarregado = false;
+  $$('input[name=cv-causa]', md.el).forEach(function (r) {
+    r.onchange = function () {
+      var outro = r.value === 'OUTRO_CODIGO';
+      $('#cv-cod-l', md.el).hidden = !outro;
+      if (outro && !catCarregado) {
+        catCarregado = true;
+        call('catalogoErros', {}).then(function (c) {
+          var lista = c.codigos || [];
+          $('#cv-cod', md.el).innerHTML = '<option value="">Escolha…</option>' + lista.map(function (x) { return '<option value="' + esc(x.codigo) + '">' + esc(x.codigo + ' · ' + x.descricao) + '</option>'; }).join('');
+        }).catch(function () {});
+      }
+    };
+  });
+  $('#cv', md.el).onsubmit = function (ev) {
+    ev.preventDefault();
+    var causa = ($('input[name=cv-causa]:checked', md.el) || {}).value;
+    call('registrarConversa', { resultadoId: d.resultadoId, n: e.n, causa: causa, codigoOutro: $('#cv-cod', md.el).value, texto: $('#cv-txt', md.el).value,
+      viuResolucao: $('#cv-viu', md.el).value, roteiro: $('#cv-rot', md.el).value, origem: d.tutor ? 'TUTORIA' : 'PROFESSOR' })
+      .then(function () { md.fechar(); toast('Conversa registrada.'); depois(); })
+      .catch(function (er) { toast(msgErro(er), true); });
+  };
+}
+
+VIEWS.tutorado = function (m, p) {
+  carregando(m);
+  return call('tutorado', { alunoId: p.alunoId, resultadoId: p.resultadoId || '' }).then(function (d) {
+    var recarregar = function () { ir('tutorado', p, 'voltar'); };
+    var h = cabPag(esc(d.aluno.nome), esc(d.aluno.turma) + ' · ' + esc(diasSemPainelTxt(d.diasSemPainel)) + (d.simulado ? ' · ' + esc(d.simulado.titulo) : ''));
+    if (d.notas.length) h += '<div class="card"><h2>Notas por matéria</h2>' + d.notas.map(function (x) {
+      return barra(x.disciplina, x.pct, num(x.pct) + '%');
+    }).join('') + (d.simulado.anterior ? '<p class="mut peq" style="margin:6px 0 0">Desde ' + esc(d.simulado.anterior) + ': ' + d.notas.filter(function (x) { return x.antes !== null; }).map(function (x) {
+      var df = Math.round(10 * (x.pct - x.antes)) / 10; return esc(x.disciplina) + ' ' + (df > 0 ? '+' : '') + num(df) + ' pontos';
+    }).join(', ') + '.</p>' : '') +
+      (d.missoes && d.missoes.total ? '<p class="peq" style="margin:8px 0 0">Missões deste simulado: <b>' + d.missoes.feitas + ' de ' + d.missoes.total + '</b> cumpridas.</p>' : '') + '</div>';
+    else h += '<div class="card"><p class="mut" style="margin:0">Ainda sem simulado.</p></div>';
+    if (d.escada.length) h += '<div class="card"><h2>Escada</h2><p class="mut peq" style="margin-top:0">Erros em que a missão ainda não funcionou. ' +
+      'No degrau "Rever o diagnóstico", converse para conferir se a hipótese da curadoria é a certa.</p>' + d.escada.map(function (e) {
+        return '<div class="ex-linha" style="cursor:default"><span class="ex-txt"><b>' + esc(e.disciplina) + ': ' + esc(e.descricao || e.codigo) + '</b><small>' +
+          e.falhas.map(function (f) { return esc(dataBr(f.em)) + ' ' + esc(f.rotulo.toLowerCase()); }).join(' · ') + '</small></span><span class="ex-tags">' + tag(DEGRAU_TAG, e.degrau) + '</span></div>';
+      }).join('') + '</div>';
+    var todos = d.erros.concat(d.outros || []);
+    if (d.simulado) h += '<div class="card"><h2>Roteiro da conversa</h2>' +
+      (d.erros.length ? '<p class="mut peq" style="margin-top:0">O MIRA sorteou ' + (d.erros.length === 1 ? '1 erro' : d.erros.length + ' erros') + (d.materias.length ? ' de ' + esc(d.materias.join(', ')) : '') +
+        '. Você decide se usa. Pergunte nesta ordem:</p><ol class="peq" style="margin:0 0 8px;padding-left:18px">' + d.roteiro.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol>'
+        : '<p class="mut" style="margin:0">Nenhum erro ' + (d.materias.length ? 'de ' + esc(d.materias.join(', ')) + ' ' : '') + 'neste simulado para conversar.</p>') + '</div>' +
+      d.erros.map(function (e, i) { return erroConversaHtml(e, i); }).join('') +
+      ((d.outros || []).length ? '<details class="card"><summary><h2 style="display:inline">Outros erros deste simulado</h2></summary>' +
+        d.outros.map(function (e, i) { return erroConversaHtml(e, d.erros.length + i); }).join('') + '</details>' : '');
+    if (d.conversas.length) h += '<div class="card"><h2>Conversas registradas</h2><ul class="peq" style="margin:0;padding-left:18px">' + d.conversas.map(function (c) {
+      return '<li>' + esc(dataBr(String(c.em).slice(0, 10))) + ' · ' + esc(c.simulado) + ', questão ' + esc(String(c.nv)) + ' (' + esc(c.disciplina) + '): ' + esc(c.causaRotulo) +
+        (c.curadora ? ' <span class="mut">(conversa da coordenação, analisada à parte)</span>' : '') + (c.texto ? ' · "' + esc(c.texto) + '"' : '') + (c.por ? ' <span class="mut">· ' + esc(c.por) + '</span>' : '') + '</li>';
+    }).join('') + '</ul></div>';
+    m.innerHTML = h;
+    $$('[data-conv]', m).forEach(function (b) { b.onclick = function () { formConversa(todos[Number(b.getAttribute('data-conv'))], d, recarregar); }; });
+    $$('[data-apagar]', m).forEach(function (b) {
+      b.onclick = function () {
+        confirmar('Apagar este registro de conversa?', 'Apagar').then(function () {
+          call('apagarConversa', { id: b.getAttribute('data-apagar') }).then(function () { toast('Registro apagado.'); recarregar(); }).catch(function (e) { toast(msgErro(e), true); });
+        });
+      };
+    });
   });
 };
 </script>
