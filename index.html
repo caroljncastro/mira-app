@@ -124,7 +124,10 @@
   function abrir(comToque) {
     if (document.body.classList.contains('abrindo')) return;
     var f = document.createElement('iframe');
-    f.src = APP_URL;
+    // aviso do celular: o app abre já na tela do aviso
+    var aviso = (/[?&]aviso=([A-Za-z0-9]+)/.exec(location.search) || [])[1];
+    f.src = APP_URL + (aviso ? '?aviso=' + aviso : '');
+    f.id = 'mira-app';
     f.title = 'MIRA';
     f.setAttribute('allow', 'camera; clipboard-read; clipboard-write; fullscreen');
     document.getElementById('app').appendChild(f);
@@ -218,6 +221,15 @@
   };
   if ('serviceWorker' in navigator) {
     try { navigator.serviceWorker.register('sw.js'); } catch (e) { }
+    // com o MIRA já aberto, o toque no aviso leva o app até a tela do aviso
+    try {
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        if (!e.data || e.data.mira !== 'aviso' || !e.data.id) return;
+        var f = document.getElementById('mira-app');
+        if (!f) { location.href = './?app=1&aviso=' + encodeURIComponent(e.data.id); return; }
+        try { if (f.contentWindow.abrirAviso) f.contentWindow.abrirAviso(e.data.id); } catch (x) { }
+      });
+    } catch (e) { }
   }
 </script>
 </body>

@@ -380,6 +380,19 @@
   .cal-ed { display: grid; grid-template-columns: 150px 1fr 140px 120px auto; gap: 8px; align-items: end; border-bottom: 1px solid var(--n-200); padding-bottom: 8px; margin-bottom: 8px; }
   .cal-ed .campo { margin: 0; }
   .cal-ed .ce-rem { margin-bottom: 4px; }
+  /* avisos aos alunos: dias sem avisos (coordenação) */
+  .sil-ed { display: grid; grid-template-columns: 150px 150px 1fr auto; gap: 8px; align-items: end; border-bottom: 1px solid var(--n-200); padding-bottom: 8px; margin-bottom: 8px; }
+  .sil-ed .campo { margin: 0; }
+  .sil-ed .avc-rem { margin-bottom: 4px; }
+  @media (max-width: 640px) { .sil-ed { grid-template-columns: 1fr 1fr; } .sil-ed .campo:nth-child(3) { grid-column: 1 / -1; } .sil-ed .avc-rem { justify-self: start; } }
+  /* mural de classificação */
+  .mural-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .mural-lista li { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--n-200); border-radius: var(--r-ctl); background: #fff; }
+  .mural-lista li b { min-width: 36px; color: var(--marca-700); }
+  .mural-lista li > span { flex: 1; }
+  .mural-lista li.eu { border-color: var(--marca-600); background: var(--marca-50); }
+  /* checagem: o botão de abrir pede um segundo toque */
+  .btn.armado { background: var(--acento-600); border-color: var(--acento-600); color: #fff; }
   @media (max-width: 700px) { .cal-ed { grid-template-columns: 1fr 1fr; } .cal-ed .ce-rem { grid-column: span 2; justify-self: start; } }
   .prox-sim { display: flex; align-items: center; gap: 12px; }
   .prox-sim > .ic { width: 28px; height: 28px; color: var(--marca-600); flex: none; }
@@ -1831,7 +1844,7 @@ var MENUS = {
 var ICONE_ROTA = {
   painel: 'painel', questoes: 'biblioteca', simulados: 'avaliacao', resultados: 'resultados', turmas: 'turmas',
   usuarios: 'alunos', config: 'ajustes', conta: 'perfil', meus: 'avaliacao', meusres: 'evolucao',
-  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo', tutoria: 'ajuda', retafinal: 'conquista'
+  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo', tutoria: 'ajuda', retafinal: 'conquista', avisos: 'notificacoes', mural: 'conquista'
 };
 function iniciais(nome) {
   var p = String(nome || '').trim().split(/\s+/);
@@ -1884,6 +1897,8 @@ function iniciar() {
     });
     avisoSenha();
     ir(MENUS[S.user.perfil][0][0]);
+    anotarVistoApp();   // aluno: o dia em que abriu o app (avisos e tutoria)
+    avisoDoEndereco();  // tocou no aviso do celular: abre a tela do aviso
   });
 }
 
@@ -2010,7 +2025,9 @@ function atualizarSino() {
       bt.onclick = function () {
         var it = itens[+bt.getAttribute('data-i')];
         if (it.ids) { try { localStorage.setItem(chaveVistas, JSON.stringify(Object.keys(vistas).concat(it.ids))); } catch (e) { } }
-        box.classList.remove('aberto'); ir(it.rota, it.params);
+        box.classList.remove('aberto');
+        if (it.aviso) { abrirAviso(it.aviso); return; } // aviso do MIRA: marca como aberto e leva à tela dele
+        ir(it.rota, it.params);
       };
     });
   }).catch(function () {});
@@ -2121,7 +2138,8 @@ function ir(rota, params, modo) {
   $('#menu').innerHTML = '<img class="menu-logo" src="' + LOGO_EMBLEMA_BRANCO + '" alt="MIRA">' +
     (MENU_PERFIL[S.user.perfil] ? '<span class="menu-perfil">' + MENU_PERFIL[S.user.perfil] + '</span>' : '') + menu.map(function (m) {
     var ativo = m[0] === rota || ((rota === 'temas' || rota === 'kit' || rota === 'catalogo') && m[0] === 'questoes') || (rota === 'relatorio' && (m[0] === 'resultados' || (S.user.perfil === 'ALUNO' && m[0] === 'meus'))) ||
-      (rota === 'enviar' && (m[0] === 'meus' || m[0] === 'simulados')) || (rota === 'tutorado' && m[0] === 'tutoria');
+      (rota === 'enviar' && (m[0] === 'meus' || m[0] === 'simulados')) || (rota === 'mural' && (m[0] === 'meus' || m[0] === 'simulados')) ||
+      (rota === 'tutorado' && m[0] === 'tutoria') || (rota === 'avisos' && m[0] === 'config');
     var ic = m[0] === 'painel' ? 'inicio' : ICONE_ROTA[m[0]];
     return '<button data-r="' + m[0] + '" class="' + (ativo ? 'ativo' : '') + '">' + icone(ic) + '<span>' + esc(m[1]) + '</span></button>';
   }).join('');
@@ -2172,9 +2190,10 @@ VIEWS.conta = function (m) {
     '<label class="campo"><span>' + (u.trocarSenha ? 'Senha provisória (a que você recebeu)' : 'Senha atual') + '</span><input type="password" id="s-a" required autocomplete="current-password"></label>' +
     '<label class="campo"><span>Nova senha (mínimo 8 caracteres)</span><input type="password" id="s-n" required minlength="8" autocomplete="new-password"></label>' +
     '<label class="campo"><span>Repita a nova senha</span><input type="password" id="s-n2" required minlength="8" autocomplete="new-password"></label>' +
-    '<button class="btn pri" id="s-ok">Salvar nova senha</button></form></div>' +
+    '<button class="btn pri" id="s-ok">Salvar nova senha</button></form></div>' + (u.perfil === 'ALUNO' && !S.verComo ? '<div id="conta-avisos"></div>' : '') +
     '<div class="card sobre"><img src="' + LOGO_EMBLEMA + '" alt=""><div><h3 style="margin-bottom:2px">Sobre o MIRA</h3>' +
     '<p class="mut peq" style="margin:0">Monitoramento Inteligente de Resultados e Aprendizagem.<br>Desenvolvido por Carol J Castro.</p></div></div>';
+  if ($('#conta-avisos')) cardAvisosAluno($('#conta-avisos'));
   var trocarAvatar = function () {
     var b = $('#usuario .avatar'); if (b) b.outerHTML = avatar(S.user);
     VIEWS.conta(m);
@@ -4467,7 +4486,7 @@ function diasAte(iso, hoje) {
 }
 function quandoTxt(n) { return n === 0 ? 'hoje' : n === 1 ? 'amanhã' : n > 1 ? 'em ' + n + ' dias' : 'há ' + (-n) + (n === -1 ? ' dia' : ' dias'); }
 function diaSemana(iso) { return DIAS_CAL[new Date(iso + 'T12:00:00').getDay()]; }
-function rotuloDiaProva(d) { return d === '1' ? '1º dia' : d === '2' ? '2º dia' : 'os dois dias'; }
+function rotuloDiaProva(d) { return d === '1' ? '1º dia' : d === '2' ? '2º dia' : d === 'C' ? 'checagem em sala' : d === 'T' ? 'início da tutoria' : 'os dois dias'; }
 
 /** Cartão do calendário (Simulados): a próxima data em destaque, as futuras em lista e as passadas recolhidas */
 function cardCalendario(alvo, adm) {
@@ -4536,7 +4555,7 @@ function formCalendario(datas, depois) {
     return '<div class="cal-ed">' +
       '<label class="campo"><span>Data</span><input type="date" class="ce-data" value="' + esc(x.data || '') + '" required></label>' +
       '<label class="campo"><span>Nome</span><input type="text" class="ce-tit" maxlength="80" placeholder="Ex.: Simulado 3" value="' + esc(x.titulo || '') + '"></label>' +
-      '<label class="campo"><span>Prova</span><select class="ce-dia">' + [['', 'Os dois dias'], ['1', '1º dia'], ['2', '2º dia']].map(function (o) {
+      '<label class="campo"><span>O quê</span><select class="ce-dia">' + [['', 'Simulado (os dois dias)'], ['1', 'Simulado: 1º dia'], ['2', 'Simulado: 2º dia'], ['C', 'Checagem em sala'], ['T', 'Início da tutoria']].map(function (o) {
         return '<option value="' + o[0] + '"' + (String(x.dia || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
       '<label class="campo"><span>Turmas</span><input type="text" class="ce-tur" placeholder="Todas" value="' + esc(x.turmas || '') + '"></label>' +
       '<button type="button" class="btn peq perigo ce-rem" aria-label="Remover esta data">Remover</button>' +
@@ -4545,6 +4564,7 @@ function formCalendario(datas, depois) {
   var md = modal(topoModal('Calendário de simulados') +
     '<p class="mut peq" style="margin-top:0">Cadastre as datas de todos os simulados do ano. Deixe "Turmas" em branco quando o simulado for para todas. ' +
     'O MIRA usa a próxima data para liberar o teste final das listas de estudo de cada aluno.</p>' +
+    '<p class="mut peq">Marque também a semana da checagem em sala (o professor só abre a checagem nessa semana) e o início da tutoria: os avisos aos alunos usam essas datas.</p>' +
     '<form id="fcal"><div id="ce-linhas">' + (datas.length ? datas.map(linhaHtml).join('') : linhaHtml({ titulo: 'Simulado 1' })) + '</div>' +
     '<button type="button" class="btn peq" id="ce-mais">+ Adicionar data</button>' +
     '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button type="button" class="btn fechar">Cancelar</button>' +
@@ -4571,7 +4591,9 @@ function formCalendario(datas, depois) {
 VIEWS.simulados = function (m, p) {
   var adm = S.user.perfil === 'ADM';
   m.innerHTML = cabPag('Simulados', adm ? 'Provas no padrão EsPCEx, com caderno, cartão-resposta e gabarito comentado' : 'Simulados das suas turmas: caderno de prova e gabarito comentado',
-    adm ? '<button class="btn pri" id="novo">+ Novo simulado</button>' : '') + '<div id="cal"></div>' + (adm ? '<div id="reta"></div>' : '') + '<div id="lista"></div>';
+    '<button class="btn" id="mural" style="flex:none">Mural de classificação</button>' + (adm ? '<button class="btn pri" id="novo">+ Novo simulado</button>' : '')) +
+    '<div id="cal"></div>' + (adm ? '<div id="reta"></div>' : '') + '<div id="lista"></div>';
+  $('#mural').onclick = function () { ir('mural'); };
   cardCalendario($('#cal'), adm);
   if (adm) cardRetaFinal($('#reta'));
   if (adm) $('#novo').onclick = function () { formSimulado(carregar); };
@@ -5056,7 +5078,11 @@ function escolherAluno(s) {
 
 // ---------------------------------------------------------------- aluno: simulados
 VIEWS.meus = function (m) {
-  m.innerHTML = cabPag('Simulados', 'Depois de fazer a prova, fotografe seu cartão-resposta aqui para receber a correção e o relatório.') + '<div id="anual"></div><div id="lista"></div><div id="cal"></div><div id="evolucao"></div>';
+  m.innerHTML = cabPag('Simulados', 'Depois de fazer a prova, fotografe seu cartão-resposta aqui para receber a correção e o relatório.') + '<div id="anual"></div><div id="lista"></div>' +
+    '<div class="card"><div class="linha" style="align-items:center"><div style="flex:1;min-width:200px"><b>Mural de classificação</b>' +
+    '<div class="mut peq">Quem passou em cada simulado e a classificação da turma.</div></div><button class="btn" id="mural" style="flex:none">Ver o mural</button></div></div>' +
+    '<div id="cal"></div><div id="evolucao"></div>';
+  $('#mural').onclick = function () { ir('mural'); };
   cardCalendario($('#cal'), false);
   call('meuAnual', {}).then(function (r) {
     if (!r.anos.length) return;
@@ -7414,6 +7440,9 @@ VIEWS.config = function (m) {
           '<p class="peq" style="margin-bottom:8px">Para o app ficar rápido, ele guarda uma cópia dos dados por até 15 minutos. ' +
           'Se você editar a planilha à mão, use o botão abaixo para o app ver a mudança na hora.</p>' +
           '<button class="btn" id="c-cache">Atualizar dados da planilha</button></div>') +
+      '<div class="card"><div class="linha" style="align-items:center"><div style="flex:1;min-width:220px"><h2 style="margin:0">Avisos aos alunos</h2>' +
+      '<p class="mut peq" style="margin:4px 0 0">Horários, dias sem avisos, tom e grito de guerra de cada turma, e como a turma responde.</p></div>' +
+      '<button class="btn" id="c-avisos" style="flex:none">Abrir os avisos</button></div></div>' +
       cartaoCopia(c) +
       (!window.MIRA_SUPABASE && c.supabase ? cartaoMudanca(c) : '') +
       '<div class="card"><h2>Padrão dos concursos</h2><p class="peq">Estrutura em uso para a EsPCEx:</p>' +
@@ -7421,6 +7450,7 @@ VIEWS.config = function (m) {
         return '<p class="peq"><b>' + esc(p.titulo) + '</b> (' + esc(p.duracao) + (p.redacao ? ', com redação' : '') + '): ' +
           p.disciplinas.map(function (d) { return esc(d[0]) + ' ' + d[1]; }).join(' · ') + '</p>';
       }).join('') + '<p class="mut peq">Para atualizar conforme um novo edital, altere o bloco CONCURSOS no arquivo Code.gs.</p></div>';
+    $('#c-avisos').onclick = function () { ir('avisos'); };
     $('#c-salvar').onclick = function () {
       var d = { chave: $('#c-chave').value, modelo: $('#c-mod').value, emailResponsavel: $('#c-email').checked };
       ocupado(this, 'Salvando…', function () { return call('salvarConfiguracao', d); }).then(function () { toast('Configurações salvas.'); ir('config'); }).catch(function () {});
@@ -8455,6 +8485,16 @@ function resultadoChecagem(m, c) {
   $('#ck-painel', m).onclick = function () { ir('missoes', { aba: 'exercicios' }); };
 }
 
+/** Checagem aberta: quantos alunos já entraram e quem ainda não abriu (com botão para atualizar) */
+function entraramTxt(d, s) {
+  var j = d.simulados.indexOf(s), alvo = d.alunos.filter(function (a) { var y = a.dias[j] || {}; return ['FAZENDO', 'FEITA', 'NAO_COMECOU', 'NAO_FEZ'].indexOf(y.situacao) >= 0; });
+  var entraram = alvo.filter(function (a) { var y = a.dias[j]; return y.situacao === 'FAZENDO' || y.situacao === 'FEITA'; });
+  var faltam = alvo.filter(function (a) { var y = a.dias[j]; return y.situacao === 'NAO_COMECOU' || y.situacao === 'NAO_FEZ'; });
+  return '<div class="linha" style="align-items:center;margin:6px 0 0 72px"><span class="peq"><b>' + entraram.length + ' de ' + alvo.length + '</b> já entraram' +
+    (faltam.length ? ' · ainda não abriram: ' + faltam.map(function (a) { return esc(a.nome.split(' ')[0]); }).join(', ') : '') + '</span>' +
+    '<button class="btn peq" data-atualizar="1" style="flex:none">Atualizar</button></div>';
+}
+
 // ---------------------------------------------------------------- painel do piloto (coordenação)
 var SIT_CK_ADM = { SEM_CARTAO: ['Sem cartão', ''], FORA: ['Fora (0 ou 1 erro)', ''], SEM_ITENS: ['Sem gêmeas', ''], FECHADA: ['Aguardando', ''], NAO_COMECOU: ['Não começou', 'ambar'],
   FAZENDO: ['Fazendo', 'azul'], FEITA: ['Feita', 'verde'], FALTOU: ['Falta registrada', ''], NAO_FEZ: ['Não fez', 'verm'] };
@@ -8490,8 +8530,12 @@ VIEWS.piloto = function (m, p) {
             '<span class="mut peq">' + (ch.abertaEm ? 'Aberta em ' + esc(dataHoraBr(ch.abertaEm)) + (ch.encerradaEm ? ' · encerrada em ' + esc(dataHoraBr(ch.encerradaEm)) : '') + ' · ' : '') + esc(lim) + '</span>' +
             (ch.status === 'ABERTA' ? '<button class="btn pri" data-ck="ENCERRAR" data-s="' + esc(s.id) + '" style="flex:none">Encerrar</button>'
               : ch.status === 'ENCERRADA' ? '<button class="btn" data-ck="REABRIR" data-s="' + esc(s.id) + '" style="flex:none">Reabrir</button>'
-                : '<button class="btn pri" data-ck="ABRIR" data-s="' + esc(s.id) + '" style="flex:none">Abrir a checagem</button>') + '</div>';
-        }).join('') + '</div>';
+                // fora da semana marcada no calendário, o professor vê quando libera (a coordenação abre quando precisar)
+                : prof && s.semana && !s.semana.agora ? '<button class="btn" disabled style="flex:none">Libera ' + (s.semana.libera ? 'em ' + esc(dataBr(s.semana.libera)) : 'na semana marcada') + '</button>'
+                  : '<button class="btn pri" data-ck="ABRIR" data-s="' + esc(s.id) + '" style="flex:none">Aplicar checagem</button>') + '</div>' +
+            (ch.status === 'ABERTA' ? entraramTxt(d, s) : '');
+        }).join('') + '<p class="mut peq" style="margin:10px 0 0">Ao aplicar, cada aluno com cartão naquele dia recebe o aviso "Checagem liberada" no celular e no sino, e a contagem dos ' +
+        (cfg.minutos || 40) + ' minutos começa quando ele toca em Começar.</p></div>';
       // alunos: a situação em cada dia
       var md = d.medida || {}, varios = d.simulados.length > 1;
       h += '<div class="card"><h2>Alunos</h2>' + (d.alunos.length ? '<div class="rolagem"><table class="tab"><tr><th>Aluno</th><th>Turma</th>' +
@@ -8551,17 +8595,31 @@ VIEWS.piloto = function (m, p) {
         return ocupado(b, 'Salvando…', function () { return call('pilotoSimulado', { simuladoId: base.id, sorteio: ligar }); }).then(function () { toast(ligar ? 'Sorteio ligado.' : 'Sorteio desligado.'); recarregar(); });
       });
     };
+    $$('[data-atualizar]', m).forEach(function (b) { b.onclick = function () { recarregar(); }; });
     $$('[data-ck]', m).forEach(function (b) {
       b.onclick = function () {
         var a = b.getAttribute('data-ck');
         var sid = b.getAttribute('data-s'), s = d.simulados.filter(function (x) { return x.id === sid; })[0] || base, qual = varios || s.dia ? ' do ' + nomeDia(s) : '';
-        var txt = a === 'ABRIR' ? 'Abrir a checagem' + qual + '? Os alunos poderão começar pelo celular assim que você avisar em sala.'
-          : a === 'ENCERRAR' ? 'Encerrar a checagem' + qual + '? Quem não fez fica sem medida neste dia, e a próxima rodada é liberada para todos.' : 'Reabrir a checagem' + qual + '?';
-        confirmar(txt, a === 'ABRIR' ? 'Abrir' : a === 'ENCERRAR' ? 'Encerrar' : 'Reabrir').then(function () {
-          return ocupado(b, 'Salvando…', function () { return call('checagemSimulado', { simuladoId: sid, acao: a }); }).then(function (r) {
-            toast(a === 'ENCERRAR' ? 'Checagem encerrada.' + (r.liberados ? ' Próxima rodada liberada.' : '') : 'Checagem aberta.');
-            recarregar();
-          });
+        var txt = a === 'ENCERRAR' ? 'Encerrar a checagem' + qual + '? Quem não fez fica sem medida neste dia, e a próxima rodada é liberada para todos.' : 'Reabrir a checagem' + qual + '?';
+        var feito = function (r) {
+          toast(a === 'ENCERRAR' ? 'Checagem encerrada.' + (r.liberados ? ' Próxima rodada liberada.' : '')
+            : a === 'ABRIR' ? 'Checagem aplicada.' + (r.avisados ? ' ' + r.avisados + (r.avisados === 1 ? ' aluno avisado.' : ' alunos avisados.') : '') : 'Checagem reaberta.');
+          recarregar();
+        };
+        // aplicar: dois toques (o primeiro só arma o botão; sem o segundo em 5 segundos, ele volta ao normal)
+        if (a === 'ABRIR') {
+          if (!b.armado) {
+            b.armado = true; b.classList.add('armado'); b.dataset.txt = b.textContent;
+            b.textContent = 'Toque de novo para aplicar à turma ' + (s.turmas ? s.turmas : '(todas)');
+            b.timer = setTimeout(function () { b.armado = false; b.classList.remove('armado'); b.textContent = b.dataset.txt; }, 5000);
+            return;
+          }
+          clearTimeout(b.timer); b.armado = false; b.classList.remove('armado');
+          ocupado(b, 'Aplicando…', function () { return call('checagemSimulado', { simuladoId: sid, acao: a }); }).then(feito).catch(function () { b.textContent = b.dataset.txt; });
+          return;
+        }
+        confirmar(txt, a === 'ENCERRAR' ? 'Encerrar' : 'Reabrir').then(function () {
+          return ocupado(b, 'Salvando…', function () { return call('checagemSimulado', { simuladoId: sid, acao: a }); }).then(feito);
         });
       };
     });
@@ -8622,7 +8680,7 @@ function linhaTutorado(a) {
     '<small>' + esc(a.turma) + ' · ' + esc(diasSemPainelTxt(a.diasSemPainel)) +
     (u ? ' · ' + esc(u.simulado) + ': ' + num(u.pct) + '%' + (u.dif !== null && u.dif !== undefined ? ' (' + (u.dif > 0 ? '+' : '') + num(u.dif) + ')' : '') : ' · sem simulado') + '</small></span>' +
     '<span class="ex-tags">' + (a.chamar ? tag({ S: ['Chamar', 'ambar'] }, 'S') : '') + (a.sinal ? tag(SINAL_TUT, a.sinal) : '') +
-    (a.escada ? tag({ S: ['Escada', 'azul'] }, 'S') : '') + (a.conversaPendente ? tag({ S: ['Conversa a fazer', ''] }, 'S') : '') + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
+    (a.escada ? tag({ S: ['Escada', 'azul'] }, 'S') : '') + (a.avisosPausados ? tag({ S: ['Não abre os avisos', ''] }, 'S') : '') + (a.conversaPendente ? tag({ S: ['Conversa a fazer', ''] }, 'S') : '') + '</span><span class="ex-seta" aria-hidden="true"></span></button>';
 }
 
 function ligarTutorados(m) {
@@ -8817,6 +8875,267 @@ VIEWS.tutorado = function (m, p) {
         });
       };
     });
+  });
+};
+</script>
+
+  <script>
+/* =====================================================================
+   MIRA — interface: avisos aos alunos (sino e celular) e mural de classificação
+   (parte do App; a ordem dos arquivos está em Index.html)
+   ===================================================================== */
+// ---------------------------------------------------------------- aviso tocado (no sino ou no celular)
+/** Marca o aviso como aberto e leva à tela dele. Chamado pelo sino e pela página do app (toque no aviso do celular). */
+function abrirAviso(id) {
+  if (!S.user || !id) return;
+  call('avisoAberto', { id: id }).then(function (r) { if (r && r.rota && VIEWS[r.rota]) ir(r.rota, r.params || {}); atualizarSino(); }).catch(function () { });
+}
+window.abrirAviso = abrirAviso;
+
+/** Aluno abriu o app: anota o dia (uma vez por dia, neste aparelho) */
+function anotarVistoApp() {
+  if (!S.user || S.user.perfil !== 'ALUNO' || S.verComo) return;
+  var k = 'mira_app_' + S.user.id, hoje = new Date().toISOString().slice(0, 10);
+  try { if (localStorage.getItem(k) === hoje) return; } catch (e) { }
+  call('vistoApp', {}).then(function () { try { localStorage.setItem(k, hoje); } catch (e) { } }).catch(function () { });
+}
+
+/** Aviso que chegou pelo endereço (?aviso=...): o toque na notificação do celular abre o MIRA já na tela certa */
+function avisoDoEndereco() {
+  // MIRA aberto direto (sem a página do app em volta): o toque no aviso chega aqui
+  try {
+    if (window.top === window && 'serviceWorker' in navigator && !avisoDoEndereco.ligado) {
+      avisoDoEndereco.ligado = true;
+      navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.mira === 'aviso') abrirAviso(e.data.id); });
+    }
+  } catch (e) { }
+  var id = '';
+  try { id = (/[?&]aviso=([A-Za-z0-9]+)/.exec(location.search) || [])[1] || ''; } catch (e) { id = ''; }
+  if (!id) return;
+  try { history.replaceState(history.state, '', location.pathname); } catch (e) { }
+  abrirAviso(id);
+}
+
+// ---------------------------------------------------------------- avisos no celular (Web Push)
+/** A janela principal do MIRA (a página do app abre esta tela dentro dela) */
+function janelaPrincipal() {
+  try { if (window.top !== window && window.top.location.origin === location.origin) return window.top; } catch (e) { }
+  return window;
+}
+function ehIphone() { var ua = navigator.userAgent; return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); }
+
+/** Dá para ligar os avisos neste aparelho? { ok, motivo, W } */
+function suporteAvisos() {
+  if (window.MIRA_DEMO) return { ok: false, motivo: 'demo' };
+  if (!window.MIRA_SUPABASE) return { ok: false, motivo: 'google' };
+  var W = janelaPrincipal(), inst = false;
+  try { inst = (W.matchMedia && W.matchMedia('(display-mode: standalone)').matches) || W.navigator.standalone === true; } catch (e) { }
+  if (!('serviceWorker' in W.navigator) || !('PushManager' in W) || !('Notification' in W)) return { ok: false, motivo: ehIphone() && !inst ? 'iphone' : 'navegador' };
+  if (W.Notification.permission === 'denied') return { ok: false, motivo: 'negado' };
+  return { ok: true, W: W };
+}
+var MOTIVO_SEM_AVISO = {
+  demo: 'Na demonstração, os avisos aparecem só no sino, no alto da tela.',
+  google: 'Os avisos no celular funcionam pelo endereço oficial do MIRA. Aqui, eles aparecem só no sino.',
+  iphone: 'No iPhone, os avisos chegam quando o MIRA está na tela de início: abra o MIRA no Safari, toque em Compartilhar e depois em "Adicionar à Tela de Início". Entre pelo ícone e volte aqui.',
+  navegador: 'Este navegador não recebe avisos. No celular, use o Chrome (Android) ou o MIRA na tela de início (iPhone).',
+  negado: 'Os avisos do MIRA estão bloqueados neste aparelho. Libere nas configurações do navegador (Notificações) e volte aqui.'
+};
+function bytesDaChave(b64) {
+  var s = String(b64).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+  var bin = atob(s), out = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function registroAvisos(W) {
+  return W.navigator.serviceWorker.getRegistration().then(function (reg) { return reg || W.navigator.serviceWorker.register('sw.js'); })
+    .then(function () { return W.navigator.serviceWorker.ready; });
+}
+/** Inscrição deste aparelho (ou null) */
+function inscricaoAtual() {
+  var s = suporteAvisos();
+  if (!s.ok || s.W.Notification.permission !== 'granted') return Promise.resolve(null);
+  return registroAvisos(s.W).then(function (reg) { return reg.pushManager.getSubscription(); }).catch(function () { return null; });
+}
+/** Liga os avisos neste celular (pede a permissão do navegador) */
+function ligarAvisosCelular(chave) {
+  var s = suporteAvisos();
+  if (!s.ok) return Promise.reject(new Error(MOTIVO_SEM_AVISO[s.motivo]));
+  if (!chave) return Promise.reject(new Error('Os avisos no celular ainda não estão prontos. Tente de novo em instantes.'));
+  var W = s.W;
+  return Promise.resolve(W.Notification.requestPermission()).then(function (p) {
+    if (p !== 'granted') throw new Error('Sem a sua permissão, o MIRA não consegue avisar neste celular.');
+    return registroAvisos(W);
+  }).then(function (reg) {
+    return reg.pushManager.getSubscription().then(function (atual) {
+      return atual || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytesDaChave(chave) });
+    });
+  }).then(function (insc) {
+    var j = insc.toJSON();
+    return call('salvarAparelho', { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+  });
+}
+function desligarAvisosCelular() {
+  return inscricaoAtual().then(function (insc) {
+    if (!insc) return null;
+    var ep = insc.endpoint;
+    return insc.unsubscribe().catch(function () { }).then(function () { return call('salvarAparelho', { remover: ep }); });
+  });
+}
+
+/** Minha conta do aluno: avisos no celular, horário e o que silenciar */
+function cardAvisosAluno(alvo) {
+  if (!alvo) return;
+  alvo.innerHTML = '<div class="card"><h2>Avisos do MIRA</h2><div class="carregando"><div class="giro"></div>Carregando…</div></div>';
+  Promise.all([call('meusAvisos', {}), inscricaoAtual()]).then(function (r) {
+    var a = r[0], insc = r[1], s = suporteAvisos();
+    var ligado = !!(insc && a.aparelhos.indexOf(insc.endpoint) >= 0);
+    var op = function (nome, v, rot, atual) {
+      return '<label class="origem-op"><input type="radio" name="' + nome + '" value="' + v + '"' + (atual === v ? ' checked' : '') + '> ' + rot + '</label>';
+    };
+    alvo.innerHTML = '<div class="card"><h2>Avisos do MIRA</h2>' +
+      '<p class="mut peq" style="margin-top:0">No máximo um aviso por dia, entre 12h e 20h30, sempre com um próximo passo. Nenhum aviso mostra nota. ' +
+      'Os avisos também ficam no sino, no alto da tela.</p>' +
+      '<div class="linha" style="align-items:center;margin-bottom:12px"><b style="flex:none">Neste celular</b>' +
+      tag({ S: ['Avisos ligados', 'verde'], N: ['Desligados', ''] }, ligado ? 'S' : 'N') +
+      (s.ok ? '<button class="btn' + (ligado ? '' : ' pri') + '" id="av-cel" style="flex:none">' + (ligado ? 'Desligar neste celular' : 'Receber avisos no celular') + '</button>' : '') + '</div>' +
+      (s.ok ? '' : '<p class="peq" style="margin-top:0">' + esc(MOTIVO_SEM_AVISO[s.motivo]) + '</p>') +
+      '<div class="campo"><span>Quando avisar</span><div class="origem-ops">' + op('av-hor', 'ALMOCO', 'Na hora do almoço', a.horario) + op('av-hor', 'NOITE', 'À noite', a.horario) +
+      op('av-hor', '', 'Tanto faz', a.horario) + '</div></div>' +
+      '<label class="origem-op" style="margin:4px 0 12px"><input type="checkbox" id="av-sil"' + (a.silenciar ? ' checked' : '') + '> Não quero lembretes de sequência, de sumiço nem de comemoração</label>' +
+      '<p class="mut peq" style="margin:0 0 12px">Os avisos da prova (véspera, cartão-resposta e checagem em sala) sempre chegam.</p>' +
+      '<button class="btn" id="av-salvar">Salvar preferências</button></div>';
+    if ($('#av-cel', alvo)) $('#av-cel', alvo).onclick = function () {
+      var b = this;
+      ocupado(b, ligado ? 'Desligando…' : 'Ligando…', function () { return ligado ? desligarAvisosCelular() : ligarAvisosCelular(a.chave); })
+        .then(function () { toast(ligado ? 'Avisos desligados neste celular.' : 'Pronto: o MIRA vai avisar neste celular.'); cardAvisosAluno(alvo); }).catch(function () { });
+    };
+    $('#av-salvar', alvo).onclick = function () {
+      var h = ($('input[name="av-hor"]:checked', alvo) || {}).value || '';
+      ocupado(this, 'Salvando…', function () { return call('preferenciasAvisos', { horario: h, silenciar: $('#av-sil', alvo).checked }); })
+        .then(function () { toast('Preferências salvas.'); }).catch(function () { });
+    };
+  }).catch(function (e) { alvo.innerHTML = '<div class="card"><h2>Avisos do MIRA</h2>' + caixaErro(e) + '</div>'; });
+}
+
+// ---------------------------------------------------------------- coordenação: configuração e indicadores
+var NOME_SITUACAO_AVISO = {
+  checagem: 'Checagem liberada', vespera: 'Véspera do simulado', cartao: 'Envie o cartão', vesperaChecagem: 'Véspera da checagem', resultado: 'Resultado pronto',
+  alerta: 'Plano curto (abaixo de 40%)', evolucao: 'Subiu de faixa', missoes: 'Missões novas', rodada: 'Nova rodada de missões', tutoria: 'Início da tutoria',
+  d7: 'Faltam 7 dias', fimCiclo: 'Fim do ciclo', reta: 'Reta final', gemea: 'Acerto no teste final', sequencia: 'Dias seguidos', metaTurma: 'Meta da turma',
+  sumico7: '7 dias sem abrir', sumico3: '3 dias sem abrir', acumuladas: 'Missões acumuladas'
+};
+var FAIXA_TXT = { alerta: 'abaixo de 40%', atencao: 'abaixo da mediana', bem: 'na mediana ou acima' };
+
+VIEWS.avisos = function (m) {
+  carregando(m);
+  return Promise.all([call('configAvisos', {}), call('painelAvisos', {})]).then(function (r) {
+    var c = r[0], cfg = c.config, p = r[1];
+    var pct = function (a, t) { return t ? Math.round(100 * a / t) + '%' : '—'; };
+    var h = cabPag('Avisos aos alunos', 'O que o MIRA avisa, quando e como a turma responde');
+    h += '<div class="card"><h2>Como funciona</h2><ul class="peq" style="margin:0;padding-left:18px">' +
+      '<li>No máximo 1 aviso por dia (2 em dia de simulado ou de checagem) e 4 por semana, sempre com um próximo passo no app.</li>' +
+      '<li>Os avisos da prova (véspera, cartão-resposta e checagem liberada) chegam sempre; a checagem sai na hora em que o professor abre.</li>' +
+      '<li>Nenhum aviso mostra nota ou posição. Os responsáveis não recebem avisos. Nada sobre as metades do sorteio do piloto.</li>' +
+      '<li>3 avisos seguidos sem o aluno abrir o app: o MIRA pausa por 7 dias e o tutor vê "Não abre os avisos" na Tutoria.</li>' +
+      '<li>Datas do ciclo (checagem em sala e início da tutoria) vêm do Calendário de simulados.</li>' +
+      (p.celular ? '' : '<li><b>Neste endereço os avisos ficam só no sino.</b> O aviso no celular sai pelo servidor oficial.</li>') + '</ul></div>';
+    // indicadores
+    var tot = p.turmas.reduce(function (a, t) { ['alunos', 'enviados', 'abertos', 'frequentes', 'silenciaram', 'celular', 'missaoAntes', 'comChecagem'].forEach(function (k) { a[k] = (a[k] || 0) + t[k]; }); return a; }, {});
+    h += '<div class="card"><h2>Como a turma responde</h2><p class="mut peq" style="margin-top:0">De ' + esc(dataBr(p.desde)) + ' a ' + esc(dataBr(p.ate)) + ' (4 semanas). Metas propostas no documento: abertura de 40% ou mais, 70% dos alunos abrindo o app 3 vezes por semana, menos de 10% silenciando.</p>' +
+      '<div class="grade"><div class="kpi"><small>Avisos abertos</small><b>' + pct(tot.abertos, tot.enviados) + '</b><span class="mut peq">' + (tot.enviados || 0) + ' enviados</span></div>' +
+      '<div class="kpi"><small>Abrem o app 3 vezes ou mais por semana</small><b>' + pct(tot.frequentes, tot.alunos) + '</b></div>' +
+      '<div class="kpi"><small>Com aviso no celular</small><b>' + pct(tot.celular, tot.alunos) + '</b></div>' +
+      '<div class="kpi"><small>Silenciaram os lembretes</small><b>' + pct(tot.silenciaram, tot.alunos) + '</b></div></div>' +
+      (p.turmas.length ? '<div class="rolagem" style="margin-top:12px"><table class="tab"><tr><th>Turma</th><th class="num">Alunos</th><th class="num">Avisos abertos</th><th class="num">Abrem 3x/semana</th><th class="num">Celular</th><th class="num">Silenciaram</th><th class="num">Missão antes da checagem</th></tr>' +
+        p.turmas.map(function (t) {
+          return '<tr><td>' + esc(t.turma) + '</td><td class="num">' + t.alunos + '</td><td class="num">' + pct(t.abertos, t.enviados) + ' <span class="mut peq">de ' + t.enviados + '</span></td>' +
+            '<td class="num">' + pct(t.frequentes, t.alunos) + '</td><td class="num">' + pct(t.celular, t.alunos) + '</td><td class="num">' + pct(t.silenciaram, t.alunos) + '</td>' +
+            '<td class="num">' + (t.comChecagem ? pct(t.missaoAntes, t.comChecagem) + ' <span class="mut peq">de ' + t.comChecagem + '</span>' : '—') + '</td></tr>';
+        }).join('') + '</table></div>' : '') +
+      (p.situacoes.length ? '<details style="margin-top:12px"><summary class="mut peq">Abertura por tipo de aviso</summary><div class="rolagem"><table class="tab"><tr><th>Aviso</th><th class="num">Enviados</th><th class="num">Abertos</th></tr>' +
+        p.situacoes.map(function (x) { return '<tr><td>' + esc(NOME_SITUACAO_AVISO[x.situacao] || x.situacao) + '</td><td class="num">' + x.enviados + '</td><td class="num">' + pct(x.abertos, x.enviados) + '</td></tr>'; }).join('') +
+        '</table></div><p class="mut peq">Se um aviso tem abertura baixa em dois simulados seguidos, troque o texto.</p></details>' : '') + '</div>';
+    // destaque: quem subiu de faixa
+    h += '<div class="card"><h2>Subiram de faixa</h2><p class="mut peq" style="margin-top:0">Entre os dois últimos simulados comparáveis, pela régua do CAMIL (abaixo de 40%, abaixo da mediana, na mediana ou acima). Só a coordenação vê esta lista.</p>' +
+      (p.subiram.length ? '<div class="rolagem"><table class="tab"><tr><th>Aluno</th><th>Turma</th><th>Antes</th><th>Agora</th><th>Simulado</th></tr>' + p.subiram.map(function (x) {
+        return '<tr><td>' + esc(x.nome) + '</td><td>' + esc(x.turma) + '</td><td class="peq">' + esc(FAIXA_TXT[x.de]) + '</td><td class="peq">' + esc(FAIXA_TXT[x.para]) + '</td><td class="peq">' + esc(x.simulado) + '</td></tr>';
+      }).join('') + '</table></div>' : '<p class="mut" style="margin:0">Ninguém subiu de faixa nos dois últimos simulados.</p>') + '</div>';
+    // configuração
+    var ks = c.concursos;
+    h += '<form class="card" id="av-cfg"><h2>Configuração</h2>' +
+      '<label class="origem-op" style="margin:0 0 12px"><input type="checkbox" id="avc-lig"' + (cfg.ligado ? ' checked' : '') + '> Avisos ligados</label>' +
+      '<div class="linha"><label class="campo"><span>1º horário (saída da aula)</span><input type="time" step="1800" id="avc-j1" value="' + esc(cfg.janelas.length > 1 ? cfg.janelas[0] : '') + '"></label>' +
+      '<label class="campo"><span>2º horário (estudo em casa)</span><input type="time" step="1800" id="avc-j2" value="' + esc(cfg.janelas[cfg.janelas.length - 1] || '') + '"></label></div>' +
+      '<p class="mut peq" style="margin-top:0">Entre 12h e 20h30, de 30 em 30 minutos. A véspera da prova e da checagem sai sempre no 2º horário.</p>' +
+      ks.map(function (k) {
+        var id = cfg.identidade[k.k] || { tom: 'PADRAO', gritos: {} };
+        return '<fieldset class="av-ident" data-k="' + esc(k.k) + '" style="border:0;padding:0;margin:8px 0"><h3 style="margin:0 0 6px">Identidade de ' + esc(k.nome) + '</h3>' +
+          '<label class="campo"><span>Tom dos avisos</span><select class="avc-tom">' + Object.keys(c.tons).map(function (t) {
+            return '<option value="' + t + '"' + (id.tom === t ? ' selected' : '') + '>' + esc(c.tons[t]) + '</option>'; }).join('') + '</select></label>' +
+          '<div class="linha">' + (c.turmas.length ? c.turmas : ['3A']).map(function (t) {
+            return '<label class="campo"><span>Grito de guerra da ' + esc(t) + '</span><input type="text" maxlength="40" class="avc-grito" data-t="' + esc(t) + '" value="' + esc(id.gritos[t] || '') + '" placeholder="Opcional"></label>';
+          }).join('') + '</div></fieldset>';
+      }).join('') +
+      '<h3 style="margin:8px 0 6px">Dias sem avisos</h3><p class="mut peq" style="margin-top:0">Férias, feriados e semanas de AP/AE. Domingo nunca tem aviso. Só a véspera de simulado fura o silêncio.</p>' +
+      '<div id="avc-sil">' + cfg.silencio.map(linhaSilencio).join('') + '</div><button type="button" class="btn peq" id="avc-mais">+ Adicionar período</button>' +
+      '<div style="display:flex;justify-content:flex-end;margin-top:16px"><button class="btn pri" id="avc-ok">Salvar configuração</button></div></form>';
+    m.innerHTML = h;
+    var ligarRem = function () { $$('.avc-rem', m).forEach(function (b) { b.onclick = function () { b.closest('.sil-ed').remove(); }; }); };
+    ligarRem();
+    $('#avc-mais').onclick = function () { $('#avc-sil').insertAdjacentHTML('beforeend', linhaSilencio({})); ligarRem(); };
+    $('#av-cfg').onsubmit = function (e) {
+      e.preventDefault();
+      var j = [$('#avc-j1').value, $('#avc-j2').value].filter(String).filter(function (x, i, l) { return l.indexOf(x) === i; });
+      var ident = {};
+      $$('.av-ident', m).forEach(function (f) {
+        var g = {};
+        $$('.avc-grito', f).forEach(function (i) { if (i.value.trim()) g[i.getAttribute('data-t')] = i.value.trim(); });
+        ident[f.getAttribute('data-k')] = { tom: $('.avc-tom', f).value, gritos: g };
+      });
+      var sil = $$('#avc-sil .sil-ed', m).map(function (l) { return { de: $('.avs-de', l).value, ate: $('.avs-ate', l).value || $('.avs-de', l).value, titulo: $('.avs-tit', l).value }; })
+        .filter(function (x) { return x.de; });
+      ocupado($('#avc-ok'), 'Salvando…', function () { return call('configAvisos', { salvar: { ligado: $('#avc-lig').checked, janelas: j, silencio: sil, identidade: ident } }); })
+        .then(function () { toast('Configuração dos avisos salva.'); }).catch(function () { });
+    };
+  });
+};
+function linhaSilencio(x) {
+  x = x || {};
+  return '<div class="sil-ed"><label class="campo"><span>De</span><input type="date" class="avs-de" value="' + esc(x.de || '') + '"></label>' +
+    '<label class="campo"><span>Até</span><input type="date" class="avs-ate" value="' + esc(x.ate || '') + '"></label>' +
+    '<label class="campo"><span>Motivo</span><input type="text" class="avs-tit" maxlength="40" placeholder="Ex.: Férias" value="' + esc(x.titulo || '') + '"></label>' +
+    '<button type="button" class="btn peq perigo avc-rem" aria-label="Remover este período">Remover</button></div>';
+}
+
+// ---------------------------------------------------------------- mural de classificação
+VIEWS.mural = function (m, p) {
+  carregando(m);
+  return call('mural', { simuladoId: (p || {}).id || '' }).then(function (d) {
+    var adm = !!d.completo;
+    var h = cabPag('Mural de classificação', adm ? 'A classificação completa de cada simulado (só a coordenação vê os nomes de todos)'
+      : 'Quem passou aparece com o nome; os demais, só com a matrícula, na ordem de classificação');
+    if (!d.simulado) { m.innerHTML = h + '<div class="card vazio">' + icone('conquista', 'ic-vazio') + 'O mural aparece quando um simulado for encerrado.</div>'; return; }
+    if (d.simulados.length > 1) h += '<div class="card"><label class="campo" style="margin:0"><span>Simulado</span><select id="mu-sim">' + d.simulados.map(function (s) {
+      return '<option value="' + esc(s.id) + '"' + (s.id === d.simulado.id ? ' selected' : '') + '>' + esc(s.titulo) + (s.data ? ' · ' + esc(dataBr(s.data)) : '') + '</option>'; }).join('') + '</select></label></div>';
+    var aprov = d.itens.filter(function (x) { return x.aprovado; }), demais = d.itens.filter(function (x) { return !x.aprovado; });
+    h += '<div class="card"><h2>' + esc(d.simulado.titulo) + '</h2><p class="mut peq" style="margin-top:0">' + d.participantes + ' participantes · ' + d.aprovados +
+      (d.aprovados === 1 ? ' passou' : ' passaram') + ' (na mediana ou acima em todas as matérias, como no edital).</p>';
+    if (adm) {
+      h += '<div class="rolagem"><table class="tab"><tr><th class="num">Posição</th><th>Aluno</th><th>Turma</th><th>Matrícula</th><th class="num">Nota final</th><th>Situação</th></tr>' + d.itens.map(function (x) {
+        return '<tr><td class="num">' + x.posicao + 'º</td><td>' + esc(x.nome) + '</td><td>' + esc(x.turma) + '</td><td>' + esc(x.matricula) + '</td><td class="num">' + num(x.nota) + '</td><td>' +
+          (x.aprovado ? tag({ S: [x.posicaoAprovados + 'º entre os que passaram', 'verde'] }, 'S') : '<span class="mut peq">abaixo da mediana em ' + esc((x.abaixo || []).join(', ')) + '</span>') + '</td></tr>';
+      }).join('') + '</table></div>';
+    } else {
+      h += '<h3 style="margin:8px 0 6px">Passaram</h3>' + (aprov.length ? '<ol class="mural-lista">' + aprov.map(function (x) {
+        return '<li' + (x.eu ? ' class="eu"' : '') + '><b>' + x.posicaoAprovados + 'º</b><span>' + esc(x.nome) + (x.turma ? ' <small class="mut">' + esc(x.turma) + '</small>' : '') + '</span>' + (x.eu ? tag({ S: ['Você', 'verde'] }, 'S') : '') + '</li>';
+      }).join('') + '</ol>' : '<p class="mut" style="margin:0">Ninguém atingiu a mediana em todas as matérias neste simulado.</p>') +
+        (demais.length ? '<h3 style="margin:16px 0 6px">Classificação dos demais (por matrícula)</h3><ol class="mural-lista">' + demais.map(function (x) {
+          return '<li' + (x.eu ? ' class="eu"' : '') + '><b>' + x.posicao + 'º</b><span>' + (x.matricula ? 'Matrícula ' + esc(x.matricula) : 'Sem matrícula') + '</span>' + (x.eu ? tag({ S: ['Você', ''] }, 'S') : '') + '</li>';
+        }).join('') + '</ol>' : '');
+    }
+    m.innerHTML = h + '</div>';
+    if ($('#mu-sim')) $('#mu-sim').onchange = function () { ir('mural', { id: this.value }, 'voltar'); };
   });
 };
 </script>
