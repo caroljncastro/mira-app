@@ -584,6 +584,15 @@
   .cx-num { font-size: 22px; font-weight: 700; letter-spacing: -.03em; line-height: 1.1; color: var(--marca-600); }
   .cx-item.feita .cx-num { opacity: .45; }
   .cx-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  /* Reta final (depois do último simulado): listas curtas, números do esforço e o título de cada semana do plano */
+  .rf-lista { margin: 4px 0 0; padding-left: 18px; line-height: 1.6; }
+  .rf-nums { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 0; }
+  .rf-nums span { font-size: 13px; color: var(--n-500); }
+  @media (max-width: 520px) { .rf-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .rf-sem { margin: 0 0 2px; font-size: 16px; color: var(--n-900); }
+  .rf-av .barra { grid-template-columns: 120px 1fr 104px; }
+  @media (max-width: 520px) { .rf-av .barra { grid-template-columns: 84px 1fr 96px; gap: 8px; } }
+  details.cx-sep > summary { cursor: pointer; }
   .cx-mat { display: inline-block; padding: 2px 10px; border-radius: 99px; background: var(--marca-100); color: var(--marca-700); font-size: 12px; font-weight: 700; }
   .cx-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
   .cx-letra { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; border-radius: 50%;
@@ -1822,7 +1831,7 @@ var MENUS = {
 var ICONE_ROTA = {
   painel: 'painel', questoes: 'biblioteca', simulados: 'avaliacao', resultados: 'resultados', turmas: 'turmas',
   usuarios: 'alunos', config: 'ajustes', conta: 'perfil', meus: 'avaliacao', meusres: 'evolucao',
-  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo', tutoria: 'ajuda'
+  relatorio: 'relatorio', enviar: 'avaliacao', estrategias: 'foco', missoes: 'tarefas', edital: 'aprendizagem', semanal: 'tempo', tutoria: 'ajuda', retafinal: 'conquista'
 };
 function iniciais(nome) {
   var p = String(nome || '').trim().split(/\s+/);
@@ -2129,6 +2138,8 @@ function ir(rota, params, modo) {
 function menuDoUsuario() {
   var menu = MENUS[S.user.perfil];
   if (S.user.perfil === 'ALUNO' && S.user.semanal) menu = [menu[0], ['semanal', 'Semana']].concat(menu.slice(1));
+  // depois do último simulado do ano: a reta final, com o nome que a coordenação deu (no CAMIL, "Chivunk")
+  if (S.user.perfil === 'ALUNO' && S.user.retaFinal) menu = [menu[0], ['retafinal', S.user.retaFinal.nome]].concat(menu.slice(1));
   // professor com tutorados: Tutoria logo depois do Mapa da turma
   if (S.user.perfil === 'PROFESSOR' && S.user.tutoria) {
     var i = menu.map(function (x) { return x[0]; }).indexOf('turmas') + 1;
@@ -4481,6 +4492,43 @@ function cardCalendario(alvo, adm) {
   }).catch(function () { alvo.innerHTML = ''; });
 }
 
+/** Coordenação: a reta final de cada concurso (nome e data da prova). Abre para os alunos no dia seguinte ao último simulado do calendário */
+function cardRetaFinal(alvo) {
+  if (!alvo) return;
+  call('configRetaFinal').then(function (c) {
+    var ks = Object.keys(c.concursos);
+    alvo.innerHTML = '<div class="card cal-card"><div class="ini-cab"><h2>' + icone('conquista') + 'Reta final até a prova</h2></div>' +
+      '<p class="mut peq" style="margin:0 0 10px">Depois do último simulado do ano, cada aluno ganha uma retrospectiva: o que já acertou, o que ainda dá tempo de corrigir e um plano semana a semana até a prova.</p>' +
+      '<ul class="cal-lista">' + ks.map(function (k) {
+        var x = c.concursos[k];
+        var sit = !x.prova ? 'Falta a data da prova: sem ela, a reta final não abre.' : !x.ultimo ? 'Cadastre os simulados no calendário: a reta final abre no dia seguinte ao último.'
+          : x.aberta ? 'Aberta para os alunos até a véspera da prova.' : x.abre > c.hoje ? 'Abre em ' + dataBr(x.abre) + ', depois do último simulado do calendário.' : 'Encerrada: a prova já passou.';
+        return '<li><div class="cal-data"><b>' + (x.prova ? x.prova.slice(8, 10) + '/' + x.prova.slice(5, 7) : '—') + '</b><span>' + (x.prova ? diaSemana(x.prova) : 'prova') + '</span></div>' +
+          '<div class="cal-info"><b>' + esc(x.nome) + ' · ' + esc(x.concurso) + '</b><small>' + esc(sit) + '</small></div>' +
+          (x.aberta ? tag({ A: ['Aberta', 'verde'] }, 'A') : '') + '</li>';
+      }).join('') + '</ul><button class="btn" id="rf-editar">Configurar a reta final</button></div>';
+    $('#rf-editar', alvo).onclick = function () {
+      var md = modal(topoModal('Reta final até a prova') +
+        '<p class="mut peq" style="margin-top:0">Dê um nome à reta final de cada concurso (aparece no menu do aluno) e informe a data da prova. ' +
+        'A reta final abre no dia seguinte ao último simulado do calendário e fica até a véspera da prova. O último simulado fica fora do sorteio do piloto.</p>' +
+        '<form id="frf">' + ks.map(function (k) {
+          var x = c.concursos[k];
+          return '<div class="cal-ed" data-k="' + esc(k) + '"><label class="campo"><span>Nome (' + esc(x.concurso) + ')</span><input type="text" class="rf-nome" maxlength="30" value="' + esc(x.nome) + '" placeholder="Reta final"></label>' +
+            '<label class="campo"><span>Data da prova</span><input type="date" class="rf-prova" value="' + esc(x.prova) + '"></label></div>';
+        }).join('') +
+        '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button type="button" class="btn fechar">Cancelar</button>' +
+        '<button class="btn pri" id="rf-salvar">Salvar</button></div></form>', true);
+      $('#frf', md.el).onsubmit = function (e) {
+        e.preventDefault();
+        var cs = {};
+        $$('[data-k]', md.el).forEach(function (l) { cs[l.getAttribute('data-k')] = { nome: $('.rf-nome', l).value, prova: $('.rf-prova', l).value }; });
+        ocupado($('#rf-salvar', md.el), 'Salvando…', function () { return call('configRetaFinal', { concursos: cs }); })
+          .then(function () { md.fechar(); toast('Reta final salva.'); cardRetaFinal(alvo); }).catch(function () {});
+      };
+    };
+  }).catch(function () { alvo.innerHTML = ''; });
+}
+
 /** Coordenação: edita todas as datas do ano de uma vez */
 function formCalendario(datas, depois) {
   var linhaHtml = function (x) {
@@ -4523,8 +4571,9 @@ function formCalendario(datas, depois) {
 VIEWS.simulados = function (m, p) {
   var adm = S.user.perfil === 'ADM';
   m.innerHTML = cabPag('Simulados', adm ? 'Provas no padrão EsPCEx, com caderno, cartão-resposta e gabarito comentado' : 'Simulados das suas turmas: caderno de prova e gabarito comentado',
-    adm ? '<button class="btn pri" id="novo">+ Novo simulado</button>' : '') + '<div id="cal"></div><div id="lista"></div>';
+    adm ? '<button class="btn pri" id="novo">+ Novo simulado</button>' : '') + '<div id="cal"></div>' + (adm ? '<div id="reta"></div>' : '') + '<div id="lista"></div>';
   cardCalendario($('#cal'), adm);
+  if (adm) cardRetaFinal($('#reta'));
   if (adm) $('#novo').onclick = function () { formSimulado(carregar); };
   var verArquivados = false;
   var carregar = function () {
@@ -6792,7 +6841,13 @@ VIEWS.painelAluno = function (m) {
     h += '<div id="ini-cal"></div>';
     m.innerHTML = h;
     call('calendario').then(function (c) {
-      var alvo = $('#ini-cal'); if (!alvo || !c.proximo) return;
+      var alvo = $('#ini-cal'), rf = S.user.retaFinal;
+      if (alvo && !c.proximo && rf) {
+        alvo.innerHTML = '<div class="card prox-sim">' + icone('conquista') + '<div style="flex:1"><b>' + esc(rf.nome) + ': ' + diasTxt(rf.dias) + ' até a ' + esc(rf.concurso) + '</b>' +
+          '<span>O que você já acertou, o que ainda dá tempo de corrigir e o seu plano até a prova.</span></div><button class="btn" data-ir="retafinal">Abrir</button></div>';
+        ligarIr(alvo); return;
+      }
+      if (!alvo || !c.proximo) return;
       var x = c.proximo, n = diasAte(x.data, c.hoje);
       alvo.innerHTML = '<div class="card prox-sim">' + icone('calendario') + '<div><b>Próximo simulado ' + quandoTxt(n) + '</b>' +
         '<span>' + esc(x.titulo) + ' · ' + diaSemana(x.data) + ', ' + dataBr(x.data).slice(0, 5) + ' · ' + rotuloDiaProva(x.dia) + '</span></div></div>';
@@ -7213,6 +7268,119 @@ function blocoCorte(c, aluno) {
     }).join('') + '</table></div></div>';
   return h;
 }
+
+// ---------------------------------------------------------------- reta final (depois do último simulado, até a prova)
+// Uma coisa por tela: a entrada com as três partes › só a parte escolhida (ir('retafinal', { parte })).
+var RF_PARTES = { acertos: 'O que você já acertou', corrigir: 'O que ainda dá tempo de corrigir', plano: 'Seu plano até a prova' };
+function diasTxt(n) { return n + (n === 1 ? ' dia' : ' dias'); }
+function q2(n) { return (n < 10 ? '0' : '') + n; }
+function feitosDoPlano(d) {
+  var t = 0, f = 0;
+  d.plano.semanas.forEach(function (s) { s.itens.forEach(function (it) { t++; if (d.feitos[it.chave]) f++; }); });
+  return { t: t, f: f };
+}
+function listaRf(xs) { return '<ul class="rf-lista">' + xs.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>'; }
+
+VIEWS.retafinal = function (m, p) {
+  carregando(m);
+  return call('retaFinal').then(function (d) {
+    if (!d.aberta) {
+      m.innerHTML = '<div class="card vazio">' + icone('conquista', 'ic-vazio') + 'A reta final abre no dia seguinte ao último simulado do ano.' +
+        '<p class="mut peq" style="margin:6px 0 12px">Até lá, siga as missões do Painel.</p><button class="btn pri" data-ir="missoes">Ir para o Painel</button></div>';
+      ligarIr(m); return;
+    }
+    var parte = RF_PARTES[p.parte] ? p.parte : '', a = d.acertos, olho = d.nome + ' · reta final até a ' + d.concurso;
+    var nBom = a.avancos.length + a.domina.length + a.melhorou.length, fp = feitosDoPlano(d);
+    // 1) a entrada: quanto falta e as três partes
+    if (!parte) {
+      var frase = d.dias <= 3 ? 'Agora é revisar com calma e descansar bem. Você já fez a parte mais difícil.'
+        : 'Você fez ' + d.provas + (d.provas === 1 ? ' prova' : ' provas') + ' de simulado este ano. Agora é firmar o que já sabe e ganhar os pontos que ainda faltam, um passo de cada vez.';
+      m.innerHTML = '<div class="card cx">' + faixaCx(olho, 'Até a prova', diasTxt(d.dias)) +
+        '<p style="margin:0 0 4px">' + esc(frase) + '</p><p class="mut peq" style="margin:0">Prova em ' + esc(diaSemana(d.prova)) + ', ' + esc(dataBr(d.prova)) + '.</p>' +
+        '<div class="ex-lista">' +
+        linhaEx('data-rf="acertos"', RF_PARTES.acertos, nBom ? nBom + (nBom === 1 ? ' conquista' : ' conquistas') + ' nos seus simulados' : 'Seu esforço no ano', ['', '']) +
+        linhaEx('data-rf="corrigir"', RF_PARTES.corrigir, d.pontos.length ? d.pontos.length + (d.pontos.length === 1 ? ' ponto' : ' pontos') + ' a ganhar até a prova' : 'Revisão do que você errou', ['', '']) +
+        linhaEx('data-rf="plano"', RF_PARTES.plano, d.plano.semanas.length + (d.plano.semanas.length === 1 ? ' semana' : ' semanas') + ' · ' + fp.f + ' de ' + fp.t + ' feitos',
+          fp.t && fp.f === fp.t ? ['Feito', 'verde'] : fp.f ? ['Em andamento', ''] : ['', '']) +
+        '</div></div>';
+      $$('[data-rf]', m).forEach(function (b) { b.onclick = function () { ir('retafinal', { parte: b.getAttribute('data-rf') }); }; });
+      return;
+    }
+    // 2) o que já acertou: avanços, temas certos e o esforço do ano (só o que é bom)
+    if (parte === 'acertos') {
+      var h = '';
+      if (a.avancos.length) h += olhoCx('Avanços desde o primeiro simulado') + '<div class="rf-av">' + a.avancos.map(function (x) {
+        return barra(x.disciplina, x.ultimo, Math.round(x.primeiro) + '% → ' + Math.round(x.ultimo) + '%');
+      }).join('') + '</div><p class="mut peq" style="margin:4px 0 0">Acerto no primeiro e no último simulado em que a matéria caiu.</p>';
+      if (a.domina.length) h += '<div class="cx-sep">' + olhoCx('Acertou todas, todas as vezes') + listaRf(a.domina) + '</div>';
+      if (a.melhorou.length) h += '<div class="cx-sep">' + olhoCx('Melhorou ao longo do ano') + listaRf(a.melhorou) + '</div>';
+      var e = a.esforco;
+      // só os números que contam a favor (nada de "0 missões")
+      var nums = [[e.provas, 'prova de simulado', 'provas de simulado'], [e.missoes, 'missão cumprida', 'missões cumpridas'],
+        [e.correcoes, 'questão de correção', 'questões de correção'], [e.gemeas, 'gêmea certa', 'gêmeas certas']].filter(function (x) { return x[0] > 0; });
+      h += '<div class="' + (h ? 'cx-sep' : '') + '">' + olhoCx('Seu esforço no ano') + '<div class="ini-nums rf-nums">' + nums.map(function (x) {
+        return '<div><b>' + x[0] + '</b><span>' + (x[0] === 1 ? x[1] : x[2]) + '</span></div>';
+      }).join('') + '</div></div>';
+      h += '<p style="margin:14px 0 0">' + (nBom ? 'Isso já é seu. Na prova, essas são as questões para resolver com calma e garantir os pontos.'
+        : 'Cada prova feita foi treino de verdade. Agora o plano mostra onde está o ponto mais fácil de ganhar.') + '</p>';
+      m.innerHTML = '<div class="card cx">' + faixaCx(olho, 'O que você já acertou', String(nBom || e.provas)) + h +
+        '<div class="cx-acoes" style="margin-top:16px"><button class="btn pri" data-rf="corrigir">Ver o que ainda dá tempo de corrigir</button></div></div>';
+    }
+    // 3) o que ainda dá tempo de corrigir: os erros que mais se repetiram, com missões e como conferir
+    else if (parte === 'corrigir') {
+      var c = d.pontos.length ? '<p style="margin:0 0 6px">Estes são os erros que mais se repetiram nos seus simulados, com as matérias que mais pesam na nota primeiro. ' +
+        'Cada um que você corrigir agora pode virar ponto na prova.</p><div class="cx-lista">' + d.pontos.map(function (x, i) {
+          return '<div class="cx-item"><div class="cx-num">' + q2(i + 1) + '</div><div>' +
+            '<div class="cx-cab"><span class="cx-mat">' + esc(x.disciplina) + '</span><b>' + esc(x.conceito) + '</b>' +
+            '<span class="mut peq">' + (x.vezes === 1 ? '1 questão' : x.vezes + ' questões') + (x.simulados > 1 ? ', em ' + x.simulados + ' simulados' : '') + '</span></div>' +
+            (x.erro ? '<p class="peq" style="margin:8px 0 0"><b>O que a alternativa marcada sugere:</b> ' + esc(x.erro) + '</p>' : '') +
+            (x.missoes.length ? '<p class="peq" style="margin:8px 0 2px"><b>Missões</b></p><ul class="rf-lista peq">' + x.missoes.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>' : '') +
+            '<p class="peq" style="margin:6px 0 0"><b>Como conferir:</b> ' + esc(x.conferir) + '</p></div></div>';
+        }).join('') + '</div>'
+        : '<p style="margin:0">Nenhum erro se repetiu nos seus simulados. O plano traz a revisão das questões que você errou, para chegar à prova com tudo em dia.</p>';
+      m.innerHTML = '<div class="card cx">' + faixaCx(olho, 'Pontos a ganhar', String(d.pontos.length)) + c +
+        '<div class="cx-acoes" style="margin-top:16px"><button class="btn pri" data-rf="plano">Ver o plano até a prova</button></div></div>';
+    }
+    // 4) o plano semana a semana, com "Marcar como feito"
+    else {
+      var pl = d.plano, hoje = d.hoje, k = 0;
+      var cab = '<p style="margin:0 0 6px">Plano para ' + (pl.horas ? String(pl.horas).replace('.', ',') + ' h' : '4 h') + ' de estudo por semana: ' + pl.porSemana +
+        ' pontos novos por semana, cerca de 1 hora cada. Na semana seguinte, você revisa sem consultar.' + (pl.horas ? '' : ' Diga seu tempo de estudo no Painel para ajustar.') + '</p>' +
+        '<div class="mis-mini ini-barra" role="progressbar" aria-valuenow="' + fp.f + '" aria-valuemin="0" aria-valuemax="' + fp.t + '" aria-label="Itens do plano feitos"><i style="width:' + (fp.t ? Math.round(100 * fp.f / fp.t) : 0) + '%"></i></div>' +
+        '<p class="mut peq" style="margin:4px 0 0">' + fp.f + ' de ' + fp.t + ' feitos.</p>';
+      var semanas = pl.semanas.map(function (s, w) {
+        var agora = s.ini <= hoje && hoje <= s.fim, passou = s.fim < hoje;
+        var tit = (s.final && pl.semanas.length > 1 ? 'Semana da prova' : 'Semana ' + (w + 1)) + ' · ' + dataBr(s.ini).slice(0, 5) + ' a ' + dataBr(s.fim).slice(0, 5);
+        var corpo = '<div class="cx-lista">' + s.itens.map(function (it) {
+          var feito = !!d.feitos[it.chave];
+          return '<div class="cx-item' + (feito ? ' feita' : '') + '"><div class="cx-num">' + q2(++k) + '</div><div>' +
+            '<div class="cx-cab">' + (it.disciplina ? '<span class="cx-mat">' + esc(it.disciplina) + '</span>' : '') + '<b>' + esc(it.titulo) + '</b>' +
+            (it.tipo === 'REVISAO' ? tag({ R: ['Revisar', 'azul'] }, 'R') : '') + '</div>' +
+            '<p class="peq" style="margin:6px 0 0">' + esc(it.texto) + '</p>' +
+            '<div class="cx-acoes"><button class="btn peq' + (feito ? ' verde' : '') + '" data-rf-feito="' + esc(it.chave) + '" data-v="' + (feito ? '0' : '1') + '">' +
+            (feito ? icone('tarefas') + 'Feito' : 'Marcar como feito') + '</button></div></div></div>';
+        }).join('') + '</div>' + (s.final ? '<p class="mut peq" style="margin:10px 0 0">Na véspera, revise só o essencial e durma bem. ' +
+          'No dia, comece pelas questões que você resolve com mais segurança.</p>' : '');
+        var nF = s.itens.filter(function (it) { return d.feitos[it.chave]; }).length;
+        // uma coisa por vez: só a semana de agora aberta; as outras, recolhidas
+        return !agora ? '<details class="cx-sep"><summary><b>' + esc(tit) + '</b> <span class="mut peq">· ' + (passou ? nF + ' de ' + s.itens.length + ' feitos' : s.itens.length + (s.itens.length === 1 ? ' item' : ' itens')) + '</span></summary>' + corpo + '</details>'
+          : '<div class="cx-sep">' + olhoCx('Esta semana') + '<h3 class="rf-sem">' + esc(tit) + '</h3>' + corpo + '</div>';
+      }).join('');
+      var sobra = pl.sobra.length ? '<details class="cx-sep"><summary><b>Se sobrar tempo</b> <span class="mut peq">· ' + pl.sobra.length + '</span></summary>' +
+        listaRf(pl.sobra.map(function (x) { return x.disciplina + ': ' + x.titulo; })) + '<p class="mut peq">As missões de cada um estão em "' + esc(RF_PARTES.corrigir) + '".</p></details>' : '';
+      m.innerHTML = '<div class="card cx">' + faixaCx(olho, 'Semanas até a prova', String(pl.semanas.length)) + cab + semanas + sobra + '</div>';
+      $$('[data-rf-feito]', m).forEach(function (b) {
+        b.onclick = function () {
+          var y = window.scrollY, feito = b.getAttribute('data-v') === '1';
+          ocupado(b, 'Salvando…', function () { return call('marcarRetaFinal', { chave: b.getAttribute('data-rf-feito'), feito: feito }); })
+            .then(function () { if (feito) toast('Feito. Um ponto a mais no caminho.'); return ir('retafinal', p, 'voltar'); })
+            .then(function () { window.scrollTo(0, y); }).catch(function () {});
+        };
+      });
+    }
+    $$('[data-rf]', m).forEach(function (b) { b.onclick = function () { ir('retafinal', { parte: b.getAttribute('data-rf') }); }; });
+  });
+};
 </script>
 
   <script>
@@ -8611,6 +8779,10 @@ VIEWS.tutorado = function (m, p) {
   return call('tutorado', { alunoId: p.alunoId, resultadoId: p.resultadoId || '' }).then(function (d) {
     var recarregar = function () { ir('tutorado', p, 'voltar'); };
     var h = cabPag(esc(d.aluno.nome), esc(d.aluno.turma) + ' · ' + esc(diasSemPainelTxt(d.diasSemPainel)) + (d.simulado ? ' · ' + esc(d.simulado.titulo) : ''));
+    // tutoria que junta dois simulados (no CAMIL, a do S4 com a do S5): troca o simulado da conversa
+    if ((d.resultados || []).length > 1) h += '<div class="card"><label class="campo" style="margin:0"><span>Simulado da conversa</span><select id="tu-sim">' +
+      d.resultados.map(function (x) { return '<option value="' + esc(x.id) + '"' + (x.id === d.resultadoId ? ' selected' : '') + '>' + esc(x.titulo) + (x.data ? ' · ' + esc(dataBr(x.data)) : '') + '</option>'; }).join('') +
+      '</select></label><p class="mut peq" style="margin:6px 0 0">Quando a tutoria junta dois simulados, troque aqui para ver os erros do outro.</p></div>';
     if (d.notas.length) h += '<div class="card"><h2>Notas por matéria</h2>' + d.notas.map(function (x) {
       return barra(x.disciplina, x.pct, num(x.pct) + '%');
     }).join('') + (d.simulado.anterior ? '<p class="mut peq" style="margin:6px 0 0">Desde ' + esc(d.simulado.anterior) + ': ' + d.notas.filter(function (x) { return x.antes !== null; }).map(function (x) {
@@ -8636,6 +8808,7 @@ VIEWS.tutorado = function (m, p) {
         (c.curadora ? ' <span class="mut">(conversa da coordenação, analisada à parte)</span>' : '') + (c.texto ? ' · "' + esc(c.texto) + '"' : '') + (c.por ? ' <span class="mut">· ' + esc(c.por) + '</span>' : '') + '</li>';
     }).join('') + '</ul></div>';
     m.innerHTML = h;
+    if ($('#tu-sim', m)) $('#tu-sim', m).onchange = function () { ir('tutorado', { alunoId: p.alunoId, resultadoId: this.value }); };
     $$('[data-conv]', m).forEach(function (b) { b.onclick = function () { formConversa(todos[Number(b.getAttribute('data-conv'))], d, recarregar); }; });
     $$('[data-apagar]', m).forEach(function (b) {
       b.onclick = function () {
